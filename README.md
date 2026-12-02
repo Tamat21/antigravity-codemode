@@ -1,5 +1,12 @@
 # antigravity-codemode
 
+**Русский** | [English](./README.en.md)
+
+[![Google Antigravity](https://img.shields.io/badge/Google%20Antigravity-Skill%20%26%20Plugin-4285F4?style=flat-square)](https://github.com/Tamat21/antigravity-codemode)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](./LICENSE)
+[![Node.js >= 22.19](https://img.shields.io/badge/Node.js-%3E%3D22.19.0-339933?style=flat-square)](./package.json)
+[![Экономия токенов](https://img.shields.io/badge/%D0%AD%D0%BA%D0%BE%D0%BD%D0%BE%D0%BC%D0%B8%D1%8F--24.9%25%20%D1%85%D0%BE%D0%B4%D0%BE%D0%B2%20%7C%20--12.6%25%20%D0%BA%D0%B2%D0%BE%D1%82%D1%8B-1A7F37?style=flat-square)](#реальные-показатели-экономии)
+
 Плагин и скилл `code-mode` для экономии токенов и времени в Google Antigravity. Агент выполняет многошаговые JavaScript-сценарии внутри изолированной WASM-песочницы QuickJS вместо длинной цепочки отдельных вызовов инструментов.
 
 Внутри одного вызова `execute` скрипт ищет файлы, читает и правит код, запускает shell-команды и Python, фильтрует большие логи и возвращает модели только итоговую выжимку. Встроенный MCP-шлюз подхватывает другие MCP-серверы по требованию и держит их схемы вне системного промпта.
@@ -18,7 +25,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/savings-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./assets/savings-light.svg">
-  <img alt="График реальной экономии токенов и времени antigravity-codemode" src="./assets/savings-dark.svg" width="100%">
+  <img alt="График экономии токенов и времени antigravity-codemode для Google Antigravity (token-saving skill)" src="./assets/savings-dark.svg" width="100%">
 </picture>
 
 Замер собран по 50 рабочим сессиям Antigravity за 10 дней (`2 281` ход модели, `907` вызовов `execute`, из них `823` успешных, и `18` вызовов `search_tools`). В расчёт вошли только подтверждённые счётчиком рантайма многошаговые скрипты (`>=2` внутренних вызовов), без учёта дополнительной экономии от фильтрации длинного `stdout` внутри скриптов.
@@ -44,6 +51,9 @@ antigravity-codemode/
 ├── codemode-mcp.json           # Приватные MCP-серверы только для Code Mode (по умолчанию пусто)
 ├── codemode-mcp.example.json   # Пример настройки дополнительных MCP-серверов
 ├── package.json                # Зависимости и npm-скрипты (start, test)
+├── README.md                   # Документация на русском
+├── README.en.md                # Документация на английском
+├── CHANGELOG.md                # История версий
 ├── assets/
 │   ├── savings-dark.svg        # График экономии для тёмной темы GitHub
 │   └── savings-light.svg       # График экономии для светлой темы GitHub
@@ -265,6 +275,25 @@ return JSON.parse(res.stdout);
 - Ошибка `TypeError: ... is not a function` при работе с `ls`, `glob`, `read`, `mcp`: перед вызовом забыли `await`. Все хэлперы песочницы возвращают `Promise`.
 - На Windows `python()` запускает заглушку Microsoft Store: установите Python 3 с добавлением в `PATH` выше `WindowsApps` или задайте переменную окружения `PYTHON` с путём к нужному `python.exe`.
 - На Windows не найден Git Bash: передайте путь в `GIT_BASH`, либо код автоматически переключится на `powershell.exe`.
+
+## Серия скиллов экономии токенов для Google Antigravity
+
+| Репозиторий | Задача | Подтверждённый эффект |
+| :--- | :--- | :--- |
+| [antigravity-codemode](https://github.com/Tamat21/antigravity-codemode) | QuickJS WASM REPL и ленивый MCP-шлюз | `−24.9%` ходов, `−12.6%` квоты, `~2.7–4.1 ч` за 10 дней |
+| [antigravity-lean-coding](https://github.com/Tamat21/antigravity-lean-coding) | Минимальные полные правки без лишних чтений | `−18.6%` стоимости, `−20.5%` времени, `−32.7%` кода и тестов |
+| [antigravity-read-guard-lite](https://github.com/Tamat21/antigravity-read-guard-lite) | Тихий `PreToolUse`-хук на `read_file` и правила контекста | `−5–8%` квоты и `~1–1.5 ч` авто (`−10–15%` с `/compact`) |
+
+## Частые вопросы (FAQ)
+
+**За счёт чего снижается расход токенов?**
+Скрипты локально ищут файлы, правят код и фильтруют длинные логи внутри песочницы, возвращая модели только компактную сводку вместо сырого вывода каждого инструмента.
+
+**Загружаются ли схемы всех MCP-серверов в системный промпт?**
+Нет. Инструмент `search_tools` ищет по локальному индексу BM25 и не запускает сторонние MCP-серверы до первого вызова `mcp.connect()` или `mcp.call()`.
+
+**Насколько изолировано выполнение кода?**
+JS-код крутится в QuickJS WASM без `process`, `require` и `fetch`, с лимитом памяти `256 МБ`, таймаутом и защитой от рекурсивного удаления системных каталогов. Файловые и shell-хэлперы работают с правами вашего пользователя ОС.
 
 ## Лицензия
 
