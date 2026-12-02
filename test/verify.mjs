@@ -1,0 +1,401 @@
+import assert from "node:assert/strict";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
+import { McpBridge } from "../src/mcp-bridge.mjs";
+import { CodeModeRunner } from "../src/sandbox.mjs";
+import { ToolSearchEngine } from "../src/search.mjs";
+import { buildLocalTools } from "../src/tools-local.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pluginRoot = path.resolve(__dirname, "..");
+
+const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "antigravity-codemode-test-"));
+const workDir = path.join(tmpRoot, "workspace");
+await fsp.mkdir(path.join(workDir, "src"), { recursive: true });
+
+const mockCacheRoot = path.join(tmpRoot, "mcp-cache");
+const demoCacheDir = path.join(mockCacheRoot, "demo");
+await fsp.mkdir(demoCacheDir, { recursive: true });
+
+await fsp.writeFile(
+	path.join(demoCacheDir, "inspect_item.json"),
+	JSON.stringify({
+		name: "inspect_item",
+		description: "Inspect a demo item by ID.",
+		inputSchema: {
+			type: "object",
+			properties: { itemId: { type: "string", description: "Target item ID" } },
+			required: ["itemId"],
+		},
+	}),
+	"utf8",
+);
+await fsp.writeFile(
+	path.join(demoCacheDir, "list_items.json"),
+	JSON.stringify({
+		name: "list_items",
+		description: "List available demo items.",
+		inputSchema: {
+			type: "object",
+			properties: { limit: { type: "integer" } },
+		},
+	}),
+	"utf8",
+);
+
+const mockConfigPath = path.join(tmpRoot, "codemode-mcp.json");
+await fsp.writeFile(
+	mockConfigPath,
+	JSON.stringify({
+		mcpServers: {
+			mock: {
+				command: process.execPath,
+				args: [path.join(pluginRoot, "test", "mock-mcp.mjs")],
+			},
+		},
+	}),
+	"utf8",
+);
+
+const results = [];
+async function test(name, fn) {
+	const t0 = Date.now();
+	try {
+		await fn();
+		results.push({ name, ok: true, ms: Date.now() - t0 });
+		console.log(`PASS ${name} (${Date.now() - t0}ms)`);
+	} catch (error) {
+		results.push({ name, ok: false, ms: Date.now() - t0, error });
+		console.error(`FAIL ${name}: ${error.stack || error.message}`);
+	}
+}
+
+const bridge = new McpBridge({
+	configSources: [{ path: mockConfigPath, source: "test-codemode" }],
+	cacheDir: mockCacheRoot,
+});
+const { specs: localSpecs } = buildLocalTools(() => workDir);
+const searchEngine = new ToolSearchEngine({ localSpecs, mcpBridge: bridge });
+const runner = new CodeModeRunner({
+	mcpBridge: bridge,
+	searchEngine,
+	getDefaultCwd: () => workDir,
+});
+
+try {
+	await test("1. Positional & object file helpers (write, read, readJson, edit, ls, glob, grep)", async () => {
+		const res = await runner.execute({
+			code: `
+				await write("src/config.ts", "export const retryPolicy = {\\n  maxAttempts: 3,\\n};\\n");
+				await write({ path: "src/meta.json", content: JSON.stringify({ name: "demo", ver: 1 }) });
+				const raw = await read("src/config.ts");
+				const line2 = await read("src/config.ts", { startLine: 2, endLine: 2 });
+				const meta = await readJson("src/meta.json");
+				const e1 = await edit("src/config.ts", "maxAttempts: 3", "maxAttempts: 5");
+				const e2 = await tools.edit({ path: "src/config.ts", oldText: "maxAttempts: 5", newText: "maxAttempts: 7" });
+				const entries = await ls("src");
+				const globbed = await glob("**/*.ts");
+				const grepped = await grep("maxAttempts", { path: "src" });
+				const filesOnly = await grep("maxAttempts", { path: "src", filesOnly: true });
+				return { rawHas3: raw.includes("3"), line2: line2.trim(), meta, e1: e1.replacements, e2: e2.replacements, entries: entries.map(x => x.name), globbed, totalMatches: grepped.totalMatches, filesOnly };
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		const jsonPart = res.text.slice(res.text.indexOf("{"));
+		const data = JSON.parse(jsonPart);
+		assert.equal(data.rawHas3, true);
+		assert.equal(data.line2, "maxAttempts: 3,");
+		assert.deepEqual(data.meta, { name: "demo", ver: 1 });
+		assert.equal(data.e1, 1);
+		assert.equal(data.e2, 1);
+		assert.deepEqual(data.entries, ["config.ts", "meta.json"]);
+		assert.deepEqual(data.globbed, ["src/config.ts"]);
+		assert.equal(data.totalMatches, 1);
+		assert.deepEqual(data.filesOnly, ["src/config.ts"]);
+	});
+
+	await test("2. Claude Code $ and $.pwsh shell template helpers + chaining + Promise.all", async () => {
+		const isWin = process.platform === "win32";
+		const res = await runner.execute({
+			code: `
+				const arg = "hello 'world'";
+				const out = await $\`printf '%s' \${arg}\`.text();
+				const jsonOut = await $\`printf '{"ok":true,"n":42}'\`.json();
+				const lines = await $\`printf 'a\\nb\\nc\\n'\`.lines();
+				const fail = await $\`exit 7\`.nothrow();
+				const pw = ${isWin ? `await $.pwsh\`Write-Output ('pw:' + 123)\`.text()` : `"pw:123"`};
+				const sub = await $\`pwd\`.cwd("src").text();
+				const [p1, p2] = await Promise.all([$\`echo one\`.text(), $\`echo two\`.text()]);
+				return { out, jsonOut, lines, exitCode: fail.exitCode, pw: pw.trim(), sub: sub.trim(), p1: p1.trim(), p2: p2.trim() };
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		const data = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(data.out, "hello 'world'");
+		assert.deepEqual(data.jsonOut, { ok: true, n: 42 });
+		assert.deepEqual(data.lines, ["a", "b", "c"]);
+		assert.equal(data.exitCode, 7);
+		assert.equal(data.pw, "pw:123");
+		assert.match(data.sub, /src$/i);
+		assert.equal(data.p1, "one");
+		assert.equal(data.p2, "two");
+	});
+
+	await test("3. Pi 1.0 @options truncation + overflow temp file + text/console/exit", async () => {
+		const res = await runner.execute({
+			code: `// @options: {"max_output_tokens": 60, "timeout_ms": 15000}
+				text("START-" + "X".repeat(800) + "-END");
+				console.log("dbg-line");
+				exit();
+				text("unreachable");
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		assert.match(res.text, /truncated \d+ chars; full output saved to /);
+		const m = res.text.match(/saved to ([^\]]+)\] /);
+		assert.ok(m, "expected overflow file path");
+		const saved = await fsp.readFile(m[1], "utf8");
+		assert.ok(saved.includes("START-"));
+		assert.ok(saved.includes("dbg-line"));
+		assert.ok(!saved.includes("unreachable"));
+	});
+
+	await test("4. Stateful store()/load() commits on success and rolls back on failure", async () => {
+		const r1 = await runner.execute({
+			code: `store("cursor", { page: 2 }); return load("cursor");`,
+		});
+		assert.equal(r1.isError, false);
+		assert.match(r1.text, /"page": 2/);
+
+		const rFail = await runner.execute({
+			code: `store("cursor", { page: 999 }); throw new Error("boom");`,
+		});
+		assert.equal(rFail.isError, true);
+
+		const r2 = await runner.execute({
+			code: `return load("cursor");`,
+		});
+		assert.equal(r2.isError, false);
+		assert.match(r2.text, /"page": 2/);
+		assert.doesNotMatch(r2.text, /999/);
+	});
+
+	await test("5. QuickJS sandbox isolation & timeout termination", async () => {
+		const iso = await runner.execute({
+			code: `return { hasProcess: typeof process, hasRequire: typeof require, hasFetch: typeof fetch };`,
+		});
+		assert.equal(iso.isError, false);
+		assert.deepEqual(JSON.parse(iso.text.slice(iso.text.indexOf("{"))), {
+			hasProcess: "undefined",
+			hasRequire: "undefined",
+			hasFetch: "undefined",
+		});
+
+		const to = await runner.execute({
+			code: `while (true) {}`,
+			timeoutMs: 300,
+		});
+		assert.equal(to.isError, true);
+		assert.match(to.text, /timed out|timeout/i);
+	});
+
+	await test("6. Zero-spawn search_tools indexes cached MCP schemas", async () => {
+		const cachedCount = bridge.getAllIndexedTools().length;
+		assert.equal(cachedCount, 2, `Expected 2 cached fixture tools, got ${cachedCount}`);
+		const matches = searchEngine.searchTools("inspect_item", { namespace: "demo", limit: 5 });
+		assert.ok(matches.length > 0, "Expected demo.inspect_item in cached index");
+		const sig = searchEngine.describeTool("demo.inspect_item");
+		assert.ok(sig?.signature.includes("mcp__demo__inspect_item"), `Unexpected sig: ${sig?.signature}`);
+	});
+
+	await test("7. Lazy MCP Gateway connect + call + tools.mcp__* + resources + disconnect", async () => {
+		const r1 = await runner.execute({
+			code: `
+				const before = (await mcp.listServers()).find(s => s.name === "mock");
+				const echoed = await mcp.call("mock", "echo", { message: "hi-lazy" });
+				const resList = await mcp.listResources("mock");
+				const resBody = await mcp.readResource("mock", "mock://info");
+				return { beforeConnected: before.connected, echoed, resUri: resList[0]?.uri, resText: resBody.contents[0]?.text };
+			`,
+		});
+		assert.equal(r1.isError, false, r1.text);
+		const d1 = JSON.parse(r1.text.slice(r1.text.indexOf("{")));
+		assert.equal(d1.beforeConnected, false);
+		assert.equal(d1.echoed, "echo:hi-lazy");
+		assert.equal(d1.resUri, "mock://info");
+		assert.equal(d1.resText, "hello-from-mock-resource");
+
+		const r2 = await runner.execute({
+			code: `
+				const added = await tools.mcp__mock__add({ a: 19, b: 23 });
+				const disc = await mcp.disconnect("mock");
+				return { added, disc };
+			`,
+		});
+		assert.equal(r2.isError, false, r2.text);
+		const d2 = JSON.parse(r2.text.slice(r2.text.indexOf("{")));
+		assert.deepEqual(d2.added, { sum: 42 });
+		assert.equal(d2.disc.disconnected, true);
+	});
+
+	await test("8. Full E2E MCP Stdio Server (src/server.mjs) handshake + listTools + callTool", async () => {
+		const client = new McpClient({
+			name: "verify-harness",
+			version: "1.0.0",
+			roots: [{ uri: new URL(`file:///${workDir.replace(/\\/g, "/")}`).href, name: "workspace" }],
+		});
+		const transport = new StdioTransport({
+			command: process.execPath,
+			args: [path.join(pluginRoot, "src", "server.mjs")],
+			cwd: pluginRoot,
+			stderr: "pipe",
+		});
+		try {
+			await client.connect(transport);
+			const tools = await client.listTools();
+			const names = tools.map((t) => t.name).sort();
+			assert.deepEqual(names, ["execute", "search_tools"]);
+
+			const searchRes = await client.callTool("search_tools", {
+				query: "readJson",
+				namespace: "fs",
+				limit: 3,
+			});
+			assert.equal(searchRes.isError, undefined);
+			assert.match(searchRes.content[0].text, /readJson/);
+
+			const execRes = await client.callTool("execute", {
+				cwd: workDir,
+				code: `
+					const files = await grep("retryPolicy", { path: "src", filesOnly: true });
+					await edit(files[0], "maxAttempts: 7", "maxAttempts: 9");
+					const updated = await read(files[0]);
+					return { file: files[0], has9: updated.includes("maxAttempts: 9") };
+				`,
+			});
+			assert.equal(execRes.isError, undefined, execRes.content[0].text);
+			assert.match(execRes.content[0].text, /"has9": true/);
+		} finally {
+			await client.close();
+		}
+	});
+
+	await test("9. PowerShell UTF-8 without BOM + PYTHONUTF8=1 when piping to python", async () => {
+		if (process.platform !== "win32") {
+			console.log("  (non-Windows platform: skipping PowerShell pipe check)");
+			return;
+		}
+		const res = await runner.execute({
+			code: `
+				const out = await $.pwsh\`
+@'
+import json
+print(json.dumps({"txt": "Привет — тест − 5²"}, ensure_ascii=False))
+'@ | python -
+\`.text();
+				return JSON.parse(out.trim());
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		assert.doesNotMatch(res.text, /U\+FEFF|cp1251/i);
+		const parsed = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(parsed.txt, "Привет — тест − 5²");
+	});
+
+	await test("10. Native python()/py()/tools.python() direct UTF-8 stdin without shell quoting", async () => {
+		const res = await runner.execute({
+			code: `
+				const pyRes = await python(String.raw\`
+import json, re, sys
+pat = r"[/\\\\]"
+print(json.dumps({
+  "arg": sys.argv[1],
+  "matched": bool(re.search(pat, "dir\\\\file")),
+  "quote_test": "it's \\"ok\\" — №1 − 2²"
+}, ensure_ascii=False))
+\`, { args: ["аргумент-1"] });
+				const pyAlias = await py("print('alias-ok')");
+				const pyTool = await tools.python({ code: "print('tool-ok')" });
+				return {
+					exitCode: pyRes.exitCode,
+					parsed: JSON.parse(pyRes.stdout),
+					aliasOut: pyAlias.stdout.trim(),
+					toolOut: pyTool.stdout.trim(),
+				};
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		const data = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(data.exitCode, 0);
+		assert.equal(data.parsed.arg, "аргумент-1");
+		assert.equal(data.parsed.matched, true);
+		assert.equal(data.parsed.quote_test, 'it\'s "ok" — №1 − 2²');
+		assert.equal(data.aliasOut, "alias-ok");
+		assert.equal(data.toolOut, "tool-ok");
+	});
+
+	await test("11. Call counter counts globals + missing-await hint on TypeError", async () => {
+		const okRes = await runner.execute({
+			code: `
+				const entries = await ls(".");
+				const cfg = await read("src/config.ts");
+				const p = await python("print(1)");
+				return { count: entries.length, hasCfg: cfg.length > 0, py: p.stdout.trim() };
+			`,
+		});
+		assert.equal(okRes.isError, false, okRes.text);
+		assert.match(okRes.text, /Script completed \(\d+ms, 3 calls\)/);
+
+		const errRes = await runner.execute({
+			code: `
+				const e = ls(".");
+				return e.filter(Boolean);
+			`,
+		});
+		assert.equal(errRes.isError, true);
+		assert.match(errRes.text, /did you forget 'await'\?/i);
+	});
+
+	await test("12. Catastrophic deletion guard blocks root/Users while allowing local subdirs", async () => {
+		const safeSub = path.join(workDir, "disposable-sub");
+		await fsp.mkdir(safeSub, { recursive: true });
+		await fsp.writeFile(path.join(safeSub, "note.txt"), "ok", "utf8");
+
+		const res = await runner.execute({
+			code: `
+				let blockedRoot = false;
+				let blockedWinUsers = false;
+				try {
+					await bash("rm -rf /");
+				} catch (e) {
+					blockedRoot = /Blocked catastrophic/i.test(String(e));
+				}
+				try {
+					await pwsh("Remove-Item -Recurse C:\\\\Users\\\\someone");
+				} catch (e) {
+					blockedWinUsers = /Blocked catastrophic/i.test(String(e));
+				}
+				await bash("rm -rf ./disposable-sub");
+				const remaining = (await ls(".")).map(x => x.name);
+				return { blockedRoot, blockedWinUsers, remaining };
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		const data = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(data.blockedRoot, true);
+		assert.equal(data.blockedWinUsers, true);
+		assert.ok(!data.remaining.includes("disposable-sub"));
+	});
+} finally {
+	await bridge.disconnectAll();
+	await fsp.rm(tmpRoot, { recursive: true, force: true });
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\nSummary: ${results.length - failed.length}/${results.length} passed`);
+if (failed.length > 0) {
+	process.exit(1);
+}

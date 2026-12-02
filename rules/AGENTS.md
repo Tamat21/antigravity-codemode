@@ -1,0 +1,32 @@
+# Code Mode Routing & Quick Reference (`codemode` Plugin)
+
+**Default for multi-step pipelines**: Use `mcp_codemode_repl_execute` (Pi 1.0 QuickJS WASM sandbox + Claude Code `$` REPL) and `mcp_codemode_repl_search_tools` proactively to collapse multi-turn shell, parsing, and MCP loops into **one turn** and keep raw output out of LLM context.
+
+## Division of Labor (`codemode` + Built-in Tools)
+
+| Task | Preferred Tool | Why |
+| :--- | :--- | :--- |
+| Single file read (<300 lines or known range) or single-block edit | Built-in `read_file` / `edit_file` | ~7ms local call, 0 MCP overhead |
+| **>=2 dependent shell/file steps** (find -> parse -> filter -> update -> verify), **loops over files/items**, **parsing/filtering large stdout/logs/JSON (>2 KB)**, **persistent `store`/`load`**, or **>=3 chained/looped MCP calls** (e.g., GitHub, database, browser, or custom MCP servers) | **`mcp_codemode_repl_execute`** | Collapses 3-20 LLM turns into 1; raw data never bloats context |
+| Discovering lazy MCP tool signatures before calling | **`mcp_codemode_repl_search_tools`** | Zero-spawn BM25 lookup; avoids reading schema `.json` files |
+| Single lightweight shell command, interactive process, or >60s build/daemon | Built-in `run_command` | Direct execution without sandbox overhead |
+
+## Hard Triggers (Do Not Fall Back to Serial `run_command` / `call_mcp_tool`)
+
+- Before firing a 2nd dependent `run_command` to inspect, grep, parse, or transform output from the 1st command, combine the chain in **`mcp_codemode_repl_execute`** and `return` only the filtered summary.
+- When running Python/JS one-liners for data crunching, log/JSON/transcript parsing, or multi-step inspection, run `await python(String.raw\`...\`)` inside **`execute`** instead of serial `run_command` calls (reserve `run_command` for standalone long-running/interactive scripts on disk).
+- When calling a lazy MCP server >=3 times in a loop or filtering large MCP responses, orchestrate via `mcp.call(srv, tool, args)` inside **`execute`**.
+
+## Sandbox Globals (`execute`)
+
+- **Claude Code Shell**: `` await $`rg -l "foo" src`.text() ``, `.json()`, `.lines()`, `.nothrow()`, `.cwd(dir)`, `.timeout(ms)`, `.env(obj)`, `` $.pwsh`Get-Process` ``
+- **Files & Search** (async — always `await`): `read(path, opts?)`, `readJson(path)`, `write(path, content, opts?)`, `edit(path, oldText, newText, opts?)`, `ls(dir?)`, `glob(pattern, opts?)`, `grep(pattern, opts?)`, `bash(cmd, opts?)`, `pwsh(cmd, opts?)`, `python(code, opts?)` / `py(...)`
+- **Pi 1.0 Output & State**: `text(val)`, `image(val)`, `console.log(...)`, `return val`, `exit()`, `store(key, val)` / `load(key)` (committed only on success), `// @options: {"max_output_tokens": 2000, "timeout_ms": 60000}` on line 1
+- **Discovery & MCP Gateway**: `ALL_TOOLS`, `searchTools(q, opts?)`, `describeTool(name)`, `describeNamespace(ns)`, `mcp.listServers()`, `mcp.connect(srv)`, `mcp.call(srv, tool, args)`, `mcp.disconnect(srv)`, `mcp.listResources(srv)`, `mcp.readResource(srv, uri)`
+
+## Hygiene
+
+1. Write raw JS for `code` (no markdown fences); `// @options: {...}` on line 1 only; **`await` every file/shell/mcp global**.
+2. Always wrap embedded Python in `String.raw\`...\`` with `await python(...)` (never embed Python in `$`/`bash -c`) so Windows paths and quotes never break.
+3. Filter/aggregate large outputs inside JS/Python and `return` only the compact answer.
+4. Put 0-token lazy MCP servers into `~/.gemini/config/codemode-mcp.json` or `plugins/codemode/codemode-mcp.json`.

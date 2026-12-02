@@ -1,0 +1,82 @@
+---
+name: code-mode
+description: Execute multi-step JavaScript pipelines in a Pi 1.0 QuickJS WASM sandbox with Claude Code $ shell/file helpers, persistent store/load state, and lazy MCP orchestration via codemode.
+---
+
+# Code Mode (`execute` & `search_tools`)
+
+Combines **Claude Code Code Mode** ergonomics (`$`, `$.pwsh`, positional `edit`/`read`/`glob`/`grep`) with **Pi 1.0 Codemode** (`@earendil-works/pi-codemode` QuickJS WASM + `@earendil-works/pi-mcp` lazy MCP gateway).
+
+## 1. Search -> Edit -> Verify in One Turn
+
+```js
+// @options: {"max_output_tokens": 2000, "timeout_ms": 60000}
+const files = await $`rg -l "function retryPolicy" src`.lines();
+if (files.length === 0) return { edited: null };
+const target = files[0];
+await edit(target, "maxAttempts: 3", "maxAttempts: 5");
+const testRun = await $`npm test -- retryPolicy`.nothrow();
+return { edited: target, exitCode: testRun.exitCode, stdout: testRun.stdout.slice(-1500) };
+```
+
+## 2. Parallel Fan-Out & Local Aggregation
+
+```js
+const files = await glob("**/*.json", { limit: 100 });
+const parsed = await Promise.allSettled(files.map((f) => readJson(f)));
+return files
+  .map((f, i) => ({ file: f, ok: parsed[i].status === "fulfilled", name: parsed[i].value?.name }))
+  .filter((x) => !x.ok || x.name);
+```
+
+## 3. Stateful Pagination Across Calls (`store` / `load`)
+
+`store()` writes persist in the session only when the script finishes without error:
+
+```js
+const cursor = (await load("scan_cursor")) ?? 0;
+const all = await glob("src/**/*.ts");
+const batch = all.slice(cursor, cursor + 20);
+await store("scan_cursor", cursor + batch.length);
+return { processed: batch.length, remaining: Math.max(0, all.length - cursor - batch.length) };
+```
+
+## 4. Lazy MCP Server Orchestration (Zero Schema Bloat)
+
+1. Discover tool signatures with `mcp_codemode_repl_search_tools` (or `searchTools(...)` inside a script).
+2. Invoke any server from `mcp_config.json` or `codemode-mcp.json` lazily via `mcp.call(server, tool, args)`:
+
+```js
+const servers = await mcp.listServers();
+const sig = await describeTool("github.list_issues");
+// Calls auto-connect lazily when needed:
+// const issues = await mcp.call("github", "list_issues", { owner: "org", repo: "app" });
+return { servers: servers.map((s) => `${s.name}(${s.cachedToolCount})`), sig: sig?.signature };
+```
+
+## 5. Embedded Python (No Shell Escaping, UTF-8 Safe)
+
+All Code Mode globals (`read`, `write`, `ls`, `glob`, `grep`, `bash`, `pwsh`, `python`, `mcp.*`) are async — always `await` them. Use `python(String.raw\`...\`, { args })` (or `py(...)`) instead of embedding Python inside `$` / `bash -c`:
+
+```js
+const res = await python(String.raw`
+import json, re, sys
+print(json.dumps({"arg": sys.argv[1], "ok": bool(re.search(r"[/\\]", "a\\b"))}, ensure_ascii=False))
+`, { args: ["café—1"] });
+return JSON.parse(res.stdout);
+```
+
+## 6. Adding Code-Mode-Only MCP Servers (0 Context Tokens)
+
+Put servers you only want inside Code Mode into `~/.gemini/config/codemode-mcp.json` (on Windows: `%USERPROFILE%\.gemini\config\codemode-mcp.json`) or `plugins/codemode/codemode-mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"]
+    }
+  }
+}
+```

@@ -1,0 +1,13 @@
+{
+  "name": "codemode",
+  "displayName": "Code Mode (Pi QuickJS + Claude Code REPL + MCP Gateway)",
+  "version": "1.0.0",
+  "description": "Execute multi-step tool pipelines inside a sandboxed Pi 1.0 QuickJS WASM VM with Claude Code $ shell/file ergonomics, persistent store/load, and lazy MCP server orchestration.",
+  "repository": "https://github.com/Tamat21/antigravity-codemode",
+  "homepage": "https://github.com/Tamat21/antigravity-codemode#readme",
+  "suggestedPrompts": [
+    "Search for all TODOs across src, group them by file, and return only the top 10",
+    "Find the retry policy file, update maxAttempts, and run the targeted test in one Code Mode step",
+    "Search available MCP tools for GitHub issues and list their TypeScript signatures"
+  ]
+}
