@@ -94,8 +94,6 @@ Add Code-Mode-only MCP servers to `~/.gemini/config/codemode-mcp.json` (or `code
 
 For the strongest combined savings, install all three skills together: `antigravity-codemode` collapses multi-step loops, `antigravity-lean-coding` cuts redundant reads and verbose edits, and `antigravity-read-guard-lite` stops large files from bloating context.
 
-<sub>(Quick tip: pairing these three skills with the third-party plugin [agy-fast](https://github.com/INK-Q/agy-fast) for batched search, multi-file edits, and concurrent checks reduces round trips even further.)</sub>
-
 ## FAQ
 
 **How does `antigravity-codemode` save tokens?**
