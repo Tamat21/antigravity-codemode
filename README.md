@@ -284,6 +284,10 @@ return JSON.parse(res.stdout);
 | [antigravity-lean-coding](https://github.com/Tamat21/antigravity-lean-coding) | Минимальные полные правки без лишних чтений | `−18.6%` стоимости, `−20.5%` времени, `−32.7%` кода и тестов |
 | [antigravity-read-guard-lite](https://github.com/Tamat21/antigravity-read-guard-lite) | Тихий `PreToolUse`-хук на `read_file` и правила контекста | `−5–8%` квоты и `~1–1.5 ч` авто (`−10–15%` с `/compact`) |
 
+Для заметного эффекта лучше поставить сразу все три скилла вместе: `antigravity-codemode` убирает лишние ходы в многошаговых задачах, `antigravity-lean-coding` режет лишнюю генерацию и повторные чтения при правках кода, а `antigravity-read-guard-lite` не даёт большим файлам забивать контекст.
+
+<sub>(Небольшой совет: в пару к этим трём скиллам можно поставить сторонний плагин [agy-fast](https://github.com/INK-Q/agy-fast) для пакетного поиска, правок и проверок — вместе они ещё сильнее сокращают число ходов.)</sub>
+
 ## Частые вопросы (FAQ)
 
 **За счёт чего снижается расход токенов?**

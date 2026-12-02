@@ -92,6 +92,10 @@ Add Code-Mode-only MCP servers to `~/.gemini/config/codemode-mcp.json` (or `code
 | [antigravity-lean-coding](https://github.com/Tamat21/antigravity-lean-coding) | Minimal complete diffs + zero re-reads | `−18.6%` cost, `−20.5%` time, `−32.7%` code/test volume |
 | [antigravity-read-guard-lite](https://github.com/Tamat21/antigravity-read-guard-lite) | Silent `PreToolUse` `read_file` cap + context rules | `−5–8%` quota & `~1–1.5h` auto (`−10–15%` with `/compact`) |
 
+For the strongest combined savings, install all three skills together: `antigravity-codemode` collapses multi-step loops, `antigravity-lean-coding` cuts redundant reads and verbose edits, and `antigravity-read-guard-lite` stops large files from bloating context.
+
+<sub>(Quick tip: pairing these three skills with the third-party plugin [agy-fast](https://github.com/INK-Q/agy-fast) for batched search, multi-file edits, and concurrent checks reduces round trips even further.)</sub>
+
 ## FAQ
 
 **How does `antigravity-codemode` save tokens?**
