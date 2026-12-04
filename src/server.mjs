@@ -67,7 +67,7 @@ const runner = new CodeModeRunner({
 });
 
 const server = new Server(
-	{ name: "codemode-repl", version: "1.0.0" },
+	{ name: "codemode-repl", version: "1.1.0" },
 	{ capabilities: { tools: {} } },
 );
 
@@ -116,7 +116,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 						type: "integer",
 						minimum: 120,
 						maximum: 24000,
-						description: "Max inline characters before overflowing to a temp file (default 8000).",
+						description: "Max inline characters before overflowing to a temp file (default 5000).",
 					},
 				},
 				required: ["code"],
@@ -145,7 +145,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 						type: "integer",
 						minimum: 1,
 						maximum: 100,
-						description: "Maximum tools to return (default: 15).",
+						description: "Maximum tools to return (default: 6).",
 					},
 				},
 			},

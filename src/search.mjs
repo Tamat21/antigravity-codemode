@@ -167,14 +167,14 @@ export class ToolSearchEngine {
 		}
 	}
 
-	searchTools(query = "", { limit = 15, namespace } = {}) {
+	searchTools(query = "", { limit = 6, namespace } = {}) {
 		let catalog = this.#buildCatalog();
 		if (namespace && typeof namespace === "string") {
 			const nsLower = namespace.toLowerCase();
 			catalog = catalog.filter((e) => e.namespace.toLowerCase() === nsLower);
 		}
 
-		const cap = Math.max(1, Math.min(Number(limit) || 15, 100));
+		const cap = Math.max(1, Math.min(Number(limit) || 6, 100));
 		const qTokens = tokenize(query);
 		if (qTokens.length === 0) {
 			return catalog.slice(0, cap).map((e) => ({
@@ -287,7 +287,7 @@ export class ToolSearchEngine {
 		};
 	}
 
-	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 15 } = {}) {
+	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6 } = {}) {
 		const matches = this.searchTools(query, { limit, namespace });
 		const servers = this.mcpBridge.listServers();
 

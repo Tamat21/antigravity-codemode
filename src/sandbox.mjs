@@ -11,7 +11,7 @@ import { buildLocalTools } from "./tools-local.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
-const DEFAULT_MAX_OUTPUT_CHARS = 8_000;
+const DEFAULT_MAX_OUTPUT_CHARS = 5_000;
 const MAX_OUTPUT_CHARS_CAP = 24_000;
 const MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 
@@ -278,7 +278,10 @@ export class CodeModeRunner {
 			const awaitHint = /not a function/i.test(result.error.message || "")
 				? "\nHint: All Code Mode globals (read, write, edit, ls, glob, grep, bash, pwsh, python, mcp.*) are async and return Promises — did you forget 'await'?"
 				: "";
-			bodySections.push(`Script error: ${prefix}${result.error.message}${stack}${awaitHint}`);
+			const timeoutHint = /timed out/i.test(result.error.message || "")
+				? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."
+				: "";
+			bodySections.push(`Script error: ${prefix}${result.error.message}${stack}${awaitHint}${timeoutHint}`);
 		}
 
 		const body = await truncateWithOverflow(bodySections.join("\n\n"), charLimit);

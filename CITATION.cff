@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use antigravity-codemode in benchmarks or workflows, please cite it using this metadata."
 title: "antigravity-codemode: Code Mode Skill and Plugin for Google Antigravity"
-version: 1.0.0
-date-released: 2026-12-02
+version: 1.1.0
+date-released: 2026-12-04
 license: MIT
 repository-code: https://github.com/Tamat21/antigravity-codemode
 authors:
