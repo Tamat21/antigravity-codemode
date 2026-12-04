@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1] - 2026-12-05
+
+### Fixed
+- Added `maxChars` budget (`4500` default) and tightened per-tool `inputMaxChars` (`4000 -> 1200`) in `src/search.mjs` so `search_tools` folds overflow matches into 1-line summaries instead of dumping 10–24 KiB into spill files.
+- Switched `formatValue()` in `src/sandbox.mjs` to compact `JSON.stringify(val)` for objects/arrays `>250` chars, cutting 25–40% indentation whitespace bloat and premature overflow spills.
+- Added `~/.gemini/antigravity/mcp_config.json` to `McpBridge` `configSources` (`src/mcp-bridge.mjs`) alongside `~/.gemini/config/mcp_config.json` to eliminate config drift.
+- Capped in-memory child stdout/stderr capture to `16 MiB` per stream in `src/tools-local.mjs` to prevent RAM spikes and timeout hangs on runaway command output.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

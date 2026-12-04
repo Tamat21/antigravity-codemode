@@ -67,7 +67,7 @@ const runner = new CodeModeRunner({
 });
 
 const server = new Server(
-	{ name: "codemode-repl", version: "1.2.0" },
+	{ name: "codemode-repl", version: "1.2.1" },
 	{ capabilities: { tools: {} } },
 );
 

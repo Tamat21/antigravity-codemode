@@ -415,6 +415,20 @@ print(json.dumps({
 		assert.match(errRes.text, /Python failed \(\d+ms, exit 2\)/);
 		assert.match(errRes.text, /boom/);
 	});
+
+	await test("14. Compact JSON (>250 chars) and search_tools maxChars budget folding", async () => {
+		const bigRes = await runner.execute({
+			code: "return Array.from({ length: 12 }, (_, i) => ({ index: i, label: 'item-' + i, nested: { ok: true, score: i * 10 } }));",
+		});
+		assert.equal(bigRes.isError, false, bigRes.text);
+		const jsonLine = bigRes.text.split("\n")[1];
+		assert.ok(jsonLine.startsWith("[{\"index\":0"), "Expected compact single-line JSON for >250-char payload");
+		assert.equal(JSON.parse(jsonLine).length, 12);
+
+		const report = searchEngine.formatSearchReport({ query: "", limit: 15, detail: "signatures", maxChars: 900 });
+		assert.match(report, /folded to summary under 900-char budget/i);
+		assert.ok(report.length < 3200, `Expected compact folded search report, got ${report.length} chars`);
+	});
 } finally {
 	await bridge.disconnectAll();
 	await fsp.rm(tmpRoot, { recursive: true, force: true });

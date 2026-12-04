@@ -6,6 +6,7 @@ import path from "node:path";
 
 const DEFAULT_READ_MAX_BYTES = 512 * 1024;
 const MAX_SHELL_OUTPUT_BYTES = 1024 * 1024;
+const MAX_STREAM_CAPTURE_BYTES = 16 * 1024 * 1024;
 const HALF_SHELL_OUTPUT_BYTES = 512 * 1024;
 const DEFAULT_SHELL_TIMEOUT_MS = 60_000;
 const DEFAULT_GLOB_LIMIT = 500;
@@ -273,8 +274,24 @@ function runSpawnedProcess(executable, spawnArgs, { cwd, env, timeoutMs, signal,
 		if (timer) timer.unref();
 		signal?.addEventListener("abort", onAbort, { once: true });
 
-		child.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
-		child.stderr?.on("data", (chunk) => stderrChunks.push(chunk));
+		let stdoutBytes = 0;
+		let stderrBytes = 0;
+		child.stdout?.on("data", (chunk) => {
+			if (stdoutBytes >= MAX_STREAM_CAPTURE_BYTES) return;
+			const take = chunk.length + stdoutBytes > MAX_STREAM_CAPTURE_BYTES
+				? chunk.subarray(0, MAX_STREAM_CAPTURE_BYTES - stdoutBytes)
+				: chunk;
+			stdoutChunks.push(take);
+			stdoutBytes += take.length;
+		});
+		child.stderr?.on("data", (chunk) => {
+			if (stderrBytes >= MAX_STREAM_CAPTURE_BYTES) return;
+			const take = chunk.length + stderrBytes > MAX_STREAM_CAPTURE_BYTES
+				? chunk.subarray(0, MAX_STREAM_CAPTURE_BYTES - stderrBytes)
+				: chunk;
+			stderrChunks.push(take);
+			stderrBytes += take.length;
+		});
 
 		child.on("error", (err) => {
 			finishError(new Error(`Failed to execute ${executable}: ${err.message}`));

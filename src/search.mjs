@@ -160,7 +160,7 @@ export class ToolSearchEngine {
 					inputSchema: entry.inputSchema,
 					outputSchema: entry.outputSchema,
 				},
-				{ inputMaxChars: 4000 },
+				{ inputMaxChars: 1200 },
 			);
 		} catch {
 			return `${entry.callName}(args?: Record<string, unknown>): Promise<unknown>;`;
@@ -287,7 +287,7 @@ export class ToolSearchEngine {
 		};
 	}
 
-	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6 } = {}) {
+	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6, maxChars = 4500 } = {}) {
 		const matches = this.searchTools(query, { limit, namespace });
 		const servers = this.mcpBridge.listServers();
 
@@ -296,31 +296,57 @@ export class ToolSearchEngine {
 			return `No tools matched query=${JSON.stringify(query)}${namespace ? ` namespace=${namespace}` : ""}.\nAvailable namespaces: ${availableNs.join(", ")}`;
 		}
 
+		const budget = Math.max(800, Number(maxChars) || 4500);
+		const trimDesc = (s, cap = 200) => {
+			if (!s || s.length <= cap) return s || "";
+			return `${s.slice(0, cap - 1).trimEnd()}…`;
+		};
+
 		const lines = [
 			`Matched ${matches.length} tool(s)${query ? ` for ${JSON.stringify(query)}` : ""}${namespace ? ` in namespace '${namespace}'` : ""}:`,
 			"",
 		];
+		let usedChars = lines.join("\n").length;
+		let foldedCount = 0;
 
 		for (const item of matches) {
 			const info = this.describeTool(item.name);
+			const summaryLine = `- ${item.name} [${item.namespace}${item.connected ? "" : ", lazy"}] — ${trimDesc(item.description, 160)}`;
 			if (detail === "summary") {
-				lines.push(`- ${item.name} [${item.namespace}${item.connected ? "" : ", lazy"}] — ${item.description}`);
+				lines.push(summaryLine);
+				usedChars += summaryLine.length + 1;
 				continue;
 			}
-			lines.push(`### ${item.name} (${item.namespace}${item.connected ? ", ready" : ", lazy-connect"})`);
-			if (item.description) lines.push(item.description);
+
+			const block = [`### ${item.name} (${item.namespace}${item.connected ? ", ready" : ", lazy-connect"})`];
+			if (item.description) block.push(trimDesc(item.description, 240));
 			if (info?.signature) {
-				lines.push("```ts");
-				lines.push(info.signature);
-				lines.push("```");
+				block.push("```ts");
+				block.push(info.signature);
+				block.push("```");
 			}
 			if (info?.callExample && info.namespace !== "fs" && info.namespace !== "shell") {
-				lines.push(`Call via: \`${info.callExample}\``);
+				block.push(`Call via: \`${info.callExample}\``);
 			}
 			if (detail === "full" && info?.inputSchema) {
-				lines.push(`Schema: ${JSON.stringify(info.inputSchema)}`);
+				block.push(`Schema: ${JSON.stringify(info.inputSchema)}`);
 			}
+			block.push("");
+
+			const blockText = block.join("\n");
+			if (usedChars + blockText.length > budget && usedChars > 400) {
+				foldedCount += 1;
+				lines.push(summaryLine);
+				usedChars += summaryLine.length + 1;
+				continue;
+			}
+			lines.push(...block);
+			usedChars += blockText.length + 1;
+		}
+
+		if (foldedCount > 0) {
 			lines.push("");
+			lines.push(`[${foldedCount} additional match(es) folded to summary under ${budget}-char budget; call describeTool(name) or narrow query/limit for full signatures]`);
 		}
 
 		return lines.join("\n").trim();
