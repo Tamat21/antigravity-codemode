@@ -79,24 +79,87 @@ export class CodeModeRunner {
 		this.store = {};
 	}
 
-	async execute({ code, cwd, timeoutMs, maxOutputChars } = {}) {
+	async execute({ code, lang = "js", args: pyArgs, cwd, timeoutMs, maxOutputChars } = {}) {
 		const startedAt = Date.now();
-		let parsed;
-		try {
-			parsed = parseCodemodeSource(typeof code === "string" ? code : "");
-		} catch (error) {
+		const activeCwd = cwd ? path.resolve(this.getDefaultCwd(), cwd) : this.getDefaultCwd();
+		if (!fs.existsSync(activeCwd)) {
 			return {
-				text: `Script failed (0ms, 0 calls)\nScript error: ${error.name}: ${error.message}`,
+				text: `Script failed (0ms, 0 calls)\nScript error: Error: Working directory does not exist: ${activeCwd}`,
 				images: [],
 				isError: true,
 				rawResult: null,
 			};
 		}
 
-		const activeCwd = cwd ? path.resolve(this.getDefaultCwd(), cwd) : this.getDefaultCwd();
-		if (!fs.existsSync(activeCwd)) {
+		const mode = typeof lang === "string" ? lang.trim().toLowerCase() : "js";
+		if (mode === "python" || mode === "py") {
+			const effectiveTimeoutMs = Math.min(
+				MAX_TIMEOUT_MS,
+				Math.max(100, Number(timeoutMs ?? DEFAULT_TIMEOUT_MS)),
+			);
+			const charLimit =
+				Number.isFinite(Number(maxOutputChars)) && Number(maxOutputChars) > 0
+					? Math.min(MAX_OUTPUT_CHARS_CAP, Math.max(120, Number(maxOutputChars)))
+					: DEFAULT_MAX_OUTPUT_CHARS;
+
+			const { specs: localSpecs } = buildLocalTools(() => activeCwd);
+			const pythonSpec = localSpecs.find((s) => s.name === "python");
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs + 1000);
+			let pyRes;
+			try {
+				pyRes = await pythonSpec.run(
+					{
+						code: typeof code === "string" ? code : "",
+						...(Array.isArray(pyArgs) ? { args: pyArgs.map(String) } : {}),
+						cwd: activeCwd,
+						timeoutMs: effectiveTimeoutMs,
+					},
+					{ signal: controller.signal },
+				);
+			} catch (error) {
+				const wallMs = Date.now() - startedAt;
+				const msg = error?.message || String(error);
+				const timeoutHint = /timed out/i.test(msg)
+					? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."
+					: "";
+				return {
+					text: `Python failed (${wallMs}ms)\nScript error: ${msg}${timeoutHint}`,
+					images: [],
+					isError: true,
+					rawResult: null,
+				};
+			} finally {
+				clearTimeout(timer);
+			}
+
+			const wallMs = Date.now() - startedAt;
+			const ok = pyRes.exitCode === 0;
+			const header = `${ok ? "Python completed" : "Python failed"} (${wallMs}ms, exit ${pyRes.exitCode})`;
+			const sections = [];
+			if (pyRes.stdout) sections.push(pyRes.stdout.replace(/\r\n/g, "\n").trimEnd());
+			if (pyRes.stderr) {
+				const stderrClean = pyRes.stderr.replace(/\r\n/g, "\n").trimEnd();
+				const timeoutHint = /timed out/i.test(stderrClean)
+					? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."
+					: "";
+				sections.push(`<stderr>\n${stderrClean}${timeoutHint}\n</stderr>`);
+			}
+			const body = await truncateWithOverflow(sections.join("\n\n"), charLimit);
 			return {
-				text: `Script failed (0ms, 0 calls)\nScript error: Error: Working directory does not exist: ${activeCwd}`,
+				text: body ? `${header}\n${body}` : header,
+				images: [],
+				isError: !ok,
+				rawResult: pyRes,
+			};
+		}
+
+		let parsed;
+		try {
+			parsed = parseCodemodeSource(typeof code === "string" ? code : "");
+		} catch (error) {
+			return {
+				text: `Script failed (0ms, 0 calls)\nScript error: ${error.name}: ${error.message}`,
 				images: [],
 				isError: true,
 				rawResult: null,

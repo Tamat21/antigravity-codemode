@@ -54,9 +54,19 @@ const sig = await describeTool("github.list_issues");
 return { servers: servers.map((s) => `${s.name}(${s.cachedToolCount})`), sig: sig?.signature };
 ```
 
-## 5. Embedded Python (No Shell Escaping, UTF-8 Safe)
+## 5. Direct & Embedded Python (No Shell or JS Escaping, UTF-8 Safe)
 
-All Code Mode globals (`read`, `write`, `ls`, `glob`, `grep`, `bash`, `pwsh`, `python`, `mcp.*`) are async — always `await` them. Use `python(String.raw\`...\`, { args })` (or `py(...)`) instead of embedding Python inside `$` / `bash -c`:
+For standalone Python scripts (log parsing, JSON aggregation, analytics), pass `lang: "python"` directly to `execute` so backticks (`` ` ``) and `${...}` never hit QuickJS template syntax errors and raw stdout returns without JSON double-escaping:
+
+```json
+{
+  "lang": "python",
+  "code": "import sys; print(f'backtick=`ok` template=${{1}} arg={sys.argv[1]}')",
+  "args": ["café—1"]
+}
+```
+
+When combining Python with JS `mcp.call(...)` or `store`/`load`, use `await python(String.raw\`...\`, { args })` (all Code Mode globals are async — always `await` them):
 
 ```js
 const res = await python(String.raw`

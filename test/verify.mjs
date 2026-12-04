@@ -389,6 +389,32 @@ print(json.dumps({
 		assert.equal(data.blockedWinUsers, true);
 		assert.ok(!data.remaining.includes("disposable-sub"));
 	});
+
+	await test("13. Direct lang='python' runs raw Python without JS backtick or template escaping", async () => {
+		const pyCode = [
+			"import json, sys",
+			's = "backtick=`ok` template=${val} win=C:\\\\Users\\\\test"',
+			'print(json.dumps({"s": s, "arg": sys.argv[1]}, ensure_ascii=False))',
+		].join("\n");
+		const res = await runner.execute({
+			lang: "python",
+			code: pyCode,
+			args: ["привет-1"],
+		});
+		assert.equal(res.isError, false, res.text);
+		assert.match(res.text, /^Python completed \(\d+ms, exit 0\)/);
+		const payload = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(payload.s, "backtick=`ok` template=${val} win=C:\\Users\\test");
+		assert.equal(payload.arg, "привет-1");
+
+		const errRes = await runner.execute({
+			lang: "python",
+			code: 'import sys; sys.stderr.write("boom\\n"); sys.exit(2)',
+		});
+		assert.equal(errRes.isError, true);
+		assert.match(errRes.text, /Python failed \(\d+ms, exit 2\)/);
+		assert.match(errRes.text, /boom/);
+	});
 } finally {
 	await bridge.disconnectAll();
 	await fsp.rm(tmpRoot, { recursive: true, force: true });

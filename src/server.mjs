@@ -14,8 +14,8 @@ import { ToolSearchEngine } from "./search.mjs";
 import { buildLocalTools } from "./tools-local.mjs";
 
 const EXECUTE_DESCRIPTION = [
-	"Run multi-step JavaScript inside a sandboxed Pi 1.0 QuickJS WASM VM with Claude Code `$` shell and file ergonomics.",
-	"Input `code` is raw JavaScript (async body: top-level `await` & `return` work; no markdown fences).",
+	"Run multi-step JavaScript (default) inside a sandboxed Pi 1.0 QuickJS WASM VM with Claude Code `$` shell/file ergonomics, or set `lang: \"python\"` to run raw Python directly via UTF-8 stdin with zero JS escaping (safe for backticks and `${}`).",
+	"Input `code` is raw JS or Python (no markdown fences; JS supports top-level `await` & `return`).",
 	'Optional line 1 directive: `// @options: {"max_output_tokens": 4000, "timeout_ms": 60000}`.',
 	"Globals: `` $`cmd ${arg}` `` (.text(), .json(), .lines(), .nothrow(), .cwd(), .timeout(), .env(), $.pwsh),",
 	"read(path, opts?), readJson(path), write(path, content, opts?), edit(path, oldText, newText, opts?),",
@@ -67,7 +67,7 @@ const runner = new CodeModeRunner({
 });
 
 const server = new Server(
-	{ name: "codemode-repl", version: "1.1.0" },
+	{ name: "codemode-repl", version: "1.2.0" },
 	{ capabilities: { tools: {} } },
 );
 
@@ -100,7 +100,17 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 				properties: {
 					code: {
 						type: "string",
-						description: "Raw JavaScript script body (top-level await and return supported; no markdown fences).",
+						description: "Raw JavaScript (default) or Python (when lang='python') script body; no markdown fences.",
+					},
+					lang: {
+						type: "string",
+						enum: ["js", "python"],
+						description: "Execution language: 'js' (default QuickJS WASM sandbox) or 'python' (direct UTF-8 Python stdin without JS String.raw escaping).",
+					},
+					args: {
+						type: "array",
+						items: { type: "string" },
+						description: "Optional sys.argv arguments passed when lang='python'.",
 					},
 					cwd: {
 						type: "string",
@@ -185,6 +195,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 		}
 		const runRes = await runner.execute({
 			code: args.code,
+			lang: typeof args.lang === "string" ? args.lang : "js",
+			args: Array.isArray(args.args) ? args.args : undefined,
 			cwd: typeof args.cwd === "string" ? path.resolve(defaultCwd, args.cwd) : undefined,
 			timeoutMs: args.timeoutMs,
 			maxOutputChars: args.maxOutputChars,

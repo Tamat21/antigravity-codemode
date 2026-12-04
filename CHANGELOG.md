@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- Native `lang: "python"` (and optional `args: string[]`) mode on `execute` (`src/sandbox.mjs`, `src/server.mjs`): runs raw Python directly via UTF-8 stdin (`PYTHONUTF8=1`) without QuickJS WASM or `String.raw` JS template escaping, eliminating `SyntaxError` failures on backticks and `${...}` and returning clean raw stdout without JSON double-escaping.
+- Added Test 13 in `test/verify.mjs` covering raw backticks, `${...}`, Windows backslashes, Unicode `sys.argv`, and nonzero exit codes in `lang: "python"` mode (13/13 tests pass).
+
 ## [1.1.0] - 2026-12-04
 
 ### Changed

@@ -14,7 +14,7 @@
 ## Hard Triggers (Do Not Fall Back to Serial `run_command` / `call_mcp_tool`)
 
 - Before firing a 2nd dependent `run_command` to inspect, grep, parse, or transform output from the 1st command, combine the chain in **`mcp_codemode_repl_execute`** and `return` only the filtered summary.
-- When running Python/JS one-liners for data crunching, log/JSON/transcript parsing, or multi-step inspection, run `await python(String.raw\`...\`)` inside **`execute`** instead of serial `run_command` calls (reserve `run_command` for standalone long-running/interactive scripts on disk).
+- When running standalone Python data crunching, log/JSON/transcript parsing, or multi-step inspection, pass `lang: "python"` directly to **`execute`** (zero JS `String.raw` escaping — safe for backticks and `${}`, and raw stdout without JSON overhead); use JS + `await python(...)` only when mixing Python with `mcp.call(...)` or `store`/`load`.
 - When calling a lazy MCP server >=3 times in a loop or filtering large MCP responses, orchestrate via `mcp.call(srv, tool, args)` inside **`execute`**.
 
 ## Sandbox Globals (`execute`)
@@ -27,6 +27,6 @@
 ## Hygiene
 
 1. Write raw JS for `code` (no markdown fences); `// @options: {...}` on line 1 only; **`await` every file/shell/mcp global**.
-2. Always wrap embedded Python in `String.raw\`...\`` with `await python(...)` (never embed Python in `$`/`bash -c`) so Windows paths and quotes never break.
+2. For pure Python tasks, pass `lang: "python"` (and optional `args: [...]`) directly to `execute` so backticks and `${...}` never break JS template parsing; when embedding Python inside JS, wrap it in `String.raw\`...\`` with `await python(...)`.
 3. Filter/aggregate large outputs inside JS/Python and `return` only the compact answer.
 4. Put 0-token lazy MCP servers into `~/.gemini/config/codemode-mcp.json` or `plugins/codemode/codemode-mcp.json`.
