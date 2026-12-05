@@ -13,8 +13,8 @@
 
 ## Hard Triggers (Do Not Fall Back to Serial `run_command` / `call_mcp_tool`)
 
-- Before firing a 2nd dependent `run_command` to inspect, grep, parse, or transform output from the 1st command, combine the chain in **`mcp_codemode_repl_execute`** and `return` only the filtered summary.
-- When running standalone Python data crunching, log/JSON/transcript parsing, or multi-step inspection, pass `lang: "python"` directly to **`execute`** (zero JS `String.raw` escaping — safe for backticks and `${}`, and raw stdout without JSON overhead); use JS + `await python(...)` only when mixing Python with `mcp.call(...)` or `store`/`load`.
+- **No serial `run_command` chains**: Never spend `>=2` consecutive turns on `run_command` for CLI probes, fetches, inspection, or scripting — collapse `>=2` shell/file steps (including branching, parsing, or filtering `>2 KB` output) into one **`mcp_codemode_repl_execute`** call and `return` only the filtered summary. Keep `run_command` strictly for a single lightweight one-off command, `>60s` builds/downloads, `IsDaemon: true` servers/watchers, or interactive/streaming commands.
+- **Python directly in `execute`**: Never run ad-hoc Python scripts through `run_command` — pass `lang: "python"` (and optional `args: [...]`) directly to **`execute`** (zero JS/shell escaping — safe for backticks and `${}`, raw UTF-8 stdout without JSON overhead); use JS + `await python(...)` only when mixing Python with `mcp.call(...)` or `store`/`load`.
 - When calling a lazy MCP server >=3 times in a loop or filtering large MCP responses, orchestrate via `mcp.call(srv, tool, args)` inside **`execute`**.
 
 ## Sandbox Globals (`execute`)
