@@ -3,6 +3,8 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { compactLog, smartDigest } from "./digest.mjs";
+import { execFetchDigest } from "./web.mjs";
 
 const DEFAULT_READ_MAX_BYTES = 512 * 1024;
 const MAX_SHELL_OUTPUT_BYTES = 1024 * 1024;
@@ -919,6 +921,83 @@ export function buildLocalTools(getCwd) {
 			},
 			run: (args, ctx) => execPython(currentCwd(), args, ctx.signal),
 			mapPositional: (code, opts) => ({ code, ...(isPlainObject(opts) ? opts : {}) }),
+		},
+		{
+			name: "fetchDigest",
+			namespace: "web",
+			description:
+				"Fetch HTTP(S) URL with 1-hour cache + ETag 304 + SSRF guard and distill HTML/JSON/Markdown into a compact line-numbered map or targeted drill-down (query/section/find/lines).",
+			signature:
+				"(urlOrArgs: string | { url: string; query?: string; section?: string; find?: string; lines?: string; fresh?: boolean; maxChars?: number; timeoutMs?: number; blockPrivate?: boolean; headers?: Record<string, string>; meta?: boolean }, opts?: { query?: string; section?: string; find?: string; lines?: string; fresh?: boolean; maxChars?: number; timeoutMs?: number; blockPrivate?: boolean; headers?: Record<string, string>; meta?: boolean }): Promise<string | { text: string; url: string; status: number; cached: boolean; cacheState: string; kind: string; rawBytes: number; outChars: number; ratio: number; totalLines: number }>",
+			inputSchema: {
+				type: "object",
+				properties: {
+					url: { type: "string", description: "HTTP or HTTPS URL to fetch and distill" },
+					query: { type: "string", description: "Rank and return top passages matching keywords" },
+					section: { type: "string", description: "Extract a specific heading section from cached/fetched doc" },
+					find: { type: "string", description: "Regex/literal line search with +-2 context lines" },
+					lines: { type: "string", description: "Exact 1-based line range e.g. '120-200'" },
+					fresh: { type: "boolean", description: "Bypass 1-hour cache and re-fetch" },
+					maxChars: { type: "integer", minimum: 200, maximum: 24000 },
+					timeoutMs: { type: "integer", minimum: 500, maximum: 60000 },
+					blockPrivate: { type: "boolean", description: "Block loopback/private IPs even on direct fetch" },
+					headers: { type: "object" },
+					meta: { type: "boolean", description: "Return metadata object instead of plain string" },
+				},
+				required: ["url"],
+			},
+			run: (args, ctx) => execFetchDigest(args, ctx.signal),
+			mapPositional: (url, opts) => ({ url, ...(isPlainObject(opts) ? opts : {}) }),
+		},
+		{
+			name: "digest",
+			namespace: "text",
+			description:
+				"Smart distiller for large JSON, HTML, Markdown, diffs, or logs: builds a compact schema/structural map or extracts via query/section/find/lines.",
+			signature:
+				"(textOrArgs: string | { text: string; kind?: string; query?: string; section?: string; find?: string; lines?: string; maxChars?: number; meta?: boolean }, opts?: { kind?: string; query?: string; section?: string; find?: string; lines?: string; maxChars?: number; meta?: boolean }): Promise<string | { text: string; kind: string; rawChars: number; outChars: number; ratio: number; totalLines: number }>",
+			inputSchema: {
+				type: "object",
+				properties: {
+					text: { type: "string" },
+					kind: { type: "string", enum: ["json", "html", "markdown", "diff", "log", "text"] },
+					query: { type: "string" },
+					section: { type: "string" },
+					find: { type: "string" },
+					lines: { type: "string" },
+					maxChars: { type: "integer", minimum: 200, maximum: 24000 },
+					meta: { type: "boolean" },
+				},
+				required: ["text"],
+			},
+			run: async (args) => {
+				const raw = isPlainObject(args) ? args.text : args;
+				const res = smartDigest(raw, isPlainObject(args) ? args : {});
+				return isPlainObject(args) && args.meta ? res : res.text;
+			},
+			mapPositional: (text, opts) => ({ text, ...(isPlainObject(opts) ? opts : {}) }),
+		},
+		{
+			name: "compact",
+			namespace: "text",
+			description:
+				"Compact noisy build/test/runtime logs: strips ANSI/progress bars, collapses repetitive lines, and preserves 100% of error lines.",
+			signature: "(textOrArgs: string | { text: string; maxChars?: number }, opts?: { maxChars?: number }): Promise<string>",
+			inputSchema: {
+				type: "object",
+				properties: {
+					text: { type: "string" },
+					maxChars: { type: "integer", minimum: 200, maximum: 24000 },
+				},
+				required: ["text"],
+			},
+			outputSchema: { type: "string" },
+			run: async (args) => {
+				const raw = isPlainObject(args) ? args.text : args;
+				const maxChars = isPlainObject(args) ? args.maxChars : undefined;
+				return compactLog(typeof raw === "string" ? raw : String(raw ?? ""), { maxChars });
+			},
+			mapPositional: (text, opts) => ({ text, ...(isPlainObject(opts) ? opts : {}) }),
 		},
 	];
 

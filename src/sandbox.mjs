@@ -7,6 +7,7 @@ import {
 	loadQuickJSWasm,
 	parseCodemodeSource,
 } from "@earendil-works/pi-codemode";
+import { formatSmartOverflow } from "./digest.mjs";
 import { buildLocalTools } from "./tools-local.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -61,13 +62,7 @@ async function truncateWithOverflow(text, maxChars) {
 	} catch {
 		// Best effort
 	}
-	const headBudget = Math.max(80, Math.floor(maxChars * 0.55));
-	const tailBudget = Math.max(60, Math.floor(maxChars * 0.3));
-	const omitted = text.length - headBudget - tailBudget;
-	const note = savedPath
-		? `\n... [truncated ${omitted} chars; full output saved to ${savedPath}] ...\n`
-		: `\n... [truncated ${omitted} chars] ...\n`;
-	return `${text.slice(0, headBudget)}${note}${text.slice(text.length - tailBudget)}`;
+	return formatSmartOverflow(text, maxChars, savedPath);
 }
 
 /**
@@ -341,7 +336,7 @@ export class CodeModeRunner {
 			const prefix = result.error.name ? `${result.error.name}: ` : "";
 			const stack = result.error.stack ? `\n${result.error.stack}` : "";
 			const awaitHint = /not a function/i.test(result.error.message || "")
-				? "\nHint: All Code Mode globals (read, write, edit, ls, glob, grep, bash, pwsh, python, mcp.*) are async and return Promises — did you forget 'await'?"
+				? "\nHint: All Code Mode globals (read, write, edit, ls, glob, grep, bash, pwsh, python, fetchDigest, digest, compact, mcp.*) are async and return Promises — did you forget 'await'?"
 				: "";
 			const timeoutHint = /timed out/i.test(result.error.message || "")
 				? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."

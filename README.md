@@ -7,7 +7,7 @@
 [![CI](https://github.com/Tamat21/antigravity-codemode/actions/workflows/ci.yml/badge.svg)](https://github.com/Tamat21/antigravity-codemode/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Tamat21/antigravity-codemode?style=flat-square)](https://github.com/Tamat21/antigravity-codemode/releases/latest)
 [![Node.js >= 22.19](https://img.shields.io/badge/Node.js-%3E%3D22.19.0-339933?style=flat-square)](./package.json)
-[![Экономия токенов](https://img.shields.io/badge/%D0%AD%D0%BA%D0%BE%D0%BD%D0%BE%D0%BC%D0%B8%D1%8F--24.9%25%20%D1%85%D0%BE%D0%B4%D0%BE%D0%B2%20%7C%20--12.6%25%20%D0%BA%D0%B2%D0%BE%D1%82%D1%8B-1A7F37?style=flat-square)](#реальные-показатели-экономии)
+[![Экономия токенов](https://img.shields.io/badge/%D0%AD%D0%BA%D0%BE%D0%BD%D0%BE%D0%BC%D0%B8%D1%8F--31.2%25%20%D1%85%D0%BE%D0%B4%D0%BE%D0%B2%20%7C%20--19.6%25%20%D0%BA%D0%B2%D0%BE%D1%82%D1%8B-1A7F37?style=flat-square)](#реальные-показатели-экономии)
 
 Плагин и скилл `code-mode` для экономии токенов и времени в Google Antigravity. Агент выполняет многошаговые JavaScript-сценарии внутри изолированной WASM-песочницы QuickJS вместо длинной цепочки отдельных вызовов инструментов.
 
@@ -20,7 +20,8 @@
 - Файловые и Python-хэлперы: `read`, `readJson`, `write`, `edit`, `ls`, `glob`, `grep`, `bash` / `sh`, `pwsh`, `python` / `py`. Поддерживаются и позиционные аргументы, и объект параметров; Python получает код напрямую в UTF-8 через `stdin` без шелл-экранирования.
 - Сессионное состояние `store` / `load`: сохраняется в памяти текущей сессии только при успешном завершении скрипта; при ошибке изменения откатываются.
 - Ленивый MCP-шлюз (`@earendil-works/pi-mcp`): читает конфиги и локальный кэш схем без запуска дочерних процессов, ищет инструменты через BM25 (`search_tools` / `searchTools`) и подключает серверы только при вызове `mcp.connect` или `mcp.call`.
-- Контроль размера вывода: при превышении лимита длинный текст обрезается, а полная версия сохраняется во временный файл в каталоге `agy-codemode` системной `tmp`-папки.
+- Умная сжималка сайтов и длинных логов (`fetchDigest`, `digest`, `compact`, адаптировано из [QwinkleTee/fastsh](https://github.com/QwinkleTee/fastsh) под чистый кросс-платформенный Node.js 22): `fetchDigest(url, opts?)` качает HTTP(S) с SSRF-защитой и кэшем на 1 час (`ETag 304`), конвертирует HTML в компактную карту заголовков `L1..LN` и сжимает JSON API (добор нужных секций через `query` / `section` / `find` / `lines` за `2–5 мс`); `compact()` и авто-дистилляция overflow сжимают шумные логи, убирают ANSI/прогресс-бары и сохраняют 100% строк с ошибками.
+- Контроль размера вывода: при превышении лимита многострочный вывод, JSON, HTML, Markdown и diff автоматически сжимаются структурно (`smart-distilled`), а полная версия всё так же сохраняется во временный файл в каталоге `agy-codemode` системной `tmp`-папки.
 
 ## Реальные показатели экономии
 
@@ -30,17 +31,29 @@
   <img alt="График экономии токенов и времени antigravity-codemode для Google Antigravity (token-saving skill)" src="./assets/savings-dark.svg" width="100%">
 </picture>
 
-Замер собран по 50 рабочим сессиям Antigravity за 10 дней (`2 281` ход модели, `907` вызовов `execute`, из них `823` успешных, и `18` вызовов `search_tools`). В расчёт вошли только подтверждённые счётчиком рантайма многошаговые скрипты (`>=2` внутренних вызовов), без учёта дополнительной экономии от фильтрации длинного `stdout` внутри скриптов.
+Замер обновлён по **74 рабочим сессиям Antigravity за 15 дней** (`2026-11-22 — 2026-12-06`: `3 450` ходов модели, `1 467` вызовов `execute` — из них `1 185` успешных JS-скриптов и `155` прямых `lang="python"`, плюс `26` вызовов `search_tools`). В базовую таблицу вошли только подтверждённые многошаговые запуски (`>=2` внутренних операций); стоимость рассчитана по рыночному API-эквиваленту старших моделей Gemini с учётом 2× тарифа на контекст `>200k`.
 
-| Показатель | Результат |
+| Показатель | Подтверждённый результат (15 дней) |
 | :--- | :--- |
-| Внутренних вызовов выполнено в `execute` | `1 513` (максимум `84` за ход, медиана скрипта `2.1 с`) |
-| Сокращено лишних ходов модели | `757` (`−24.9%`, `2 281` вместо `3 038`) |
-| Экономия чистого ожидания модели (`13 с` мед. / `19.4 с` ср. на ход) | `~2.7–4.1 часа` (`164–245 мин`) за 10 дней |
-| Сэкономлено токенов кэш-чтения (`cache_read`) | `~95.0M` |
-| Сэкономлено свежего ввода (`input`) | `~2.51M` |
-| Сэкономлено вывода и рассуждений (`output`) | `~0.85M` |
-| Экономия квоты (API-эквивалент) | `−12.6%` (`~$34.6` за 10 дней при расходе `$239.4`) |
+| Внутренних операций выполнено в `execute` | `2 770` (максимум `84` за ход, медиана скрипта `2.1 с`) |
+| Сокращено лишних ходов модели | `1 567` (`−31.2%`, `3 450` вместо `5 017`) |
+| Экономия чистого ожидания модели (`15.0 с` мед. / `22.1 с` ср. на ход) | `~6.5–9.6 часа` (`392–577 мин`) |
+| Сэкономлено токенов кэш-чтения (`cache_read`) | `~252.7M` |
+| Сэкономлено свежего ввода (`input`) | `~4.85M` |
+| Сэкономлено вывода и рассуждений (`output`) | `~1.61M` |
+| Экономия квоты (API-эквивалент, база `v1.0–v1.2.1`) | **`−19.6%`** (`~$123.6` за 15 дней при расходе `$507.4`, эквивалент **`~$247/мес`**) |
+
+### Дополнительная экономия с обновлением `v1.3.0` (`fetchDigest` + `smartDigest`)
+
+На тех же 74 сессиях было зафиксировано `199` переполнений вывода (`spill`), `397` HTTP/веб-запросов внутри скриптов и `49` лишних ходов модели на дочитывание обрезанных файлов (`~$3.6`, `~12–18 мин`). Прямой прогон новых модулей `v1.3.0` на реальных файлах и сайтах:
+
+| Тест (`v1.3.0`) | Сырой размер | После сжатия | Коэффициент | Кэш / время |
+| :--- | ---: | ---: | ---: | :--- |
+| Реальные spill-логи `agy-codemode` (`11` файлов: JSON/MD/diff/log) | `282.4 KB` | **`17.8 KB`** | **`15.9×`** (`10.7×` мед.) | `100%` строк ошибок сохранено |
+| HTML-документация (`doc.rust-lang.org` `struct.String`) | `667.4 KB` | **`3.67 KB`** | **`179.9×`** | `420 мс` холодн. / **`5 мс`** кэш |
+| GitHub API JSON (`commits?per_page=20`) | `43.6 KB` | **`4.32 KB`** | **`10.1×`** | `557 мс` холодн. / **`2 мс`** кэш |
+
+С учётом авто-сжатия переполнений и кэширования веб/API-запросов `v1.3.0` добавляет ориентировочно **`−8–15%`** экономии на веб- и лог-тяжёлых задачах (за счёт более медленного роста контекста и отсрочки порога `>200k` / компакции на `500k`), доводя суммарный эффект `antigravity-codemode` до **`~25–30%` квоты (`~$300–$380/мес` в API-эквиваленте)** при **0 дополнительных токенах на старте сессии**.
 
 Итоговый выигрыш зависит от доли многошаговых задач, скорости модели и размера активного контекста.
 
@@ -66,12 +79,14 @@ antigravity-codemode/
 │       └── SKILL.md            # Навык с примерами сценариев
 ├── src/
 │   ├── server.mjs              # Stdio MCP-сервер, обработка roots и вызовов
-│   ├── sandbox.mjs             # Исполнитель QuickJS WASM, $, store/load, обрезка вывода
+│   ├── sandbox.mjs             # Исполнитель QuickJS WASM, $, store/load, авто-сжатие overflow
 │   ├── tools-local.mjs         # Файловые операции, ripgrep, Git Bash, PowerShell, Python
+│   ├── digest.mjs              # Умный дистиллятор JSON, HTML->MD, Markdown, diff и логов
+│   ├── web.mjs                 # Кэшируемый fetchDigest (1 ч + ETag 304 + SSRF-защита)
 │   ├── mcp-bridge.mjs          # Индексация кэша и ленивое подключение MCP-серверов
 │   └── search.mjs              # Локальный BM25-поиск и генерация TypeScript-сигнатур
 └── test/
-    ├── verify.mjs              # Самодостаточный набор из 12 автотестов
+    ├── verify.mjs              # Самодостаточный набор из 17 автотестов
     └── mock-mcp.mjs            # Тестовый MCP-сервер для проверки шлюза
 ```
 
@@ -240,14 +255,27 @@ print(json.dumps({"arg": sys.argv[1], "ok": bool(re.search(r"[/\\]", "a\\b"))}, 
 return JSON.parse(res.stdout);
 ```
 
+### 6. Сжатие документации и длинных логов (`fetchDigest` / `compact`)
+
+Вместо скачивания 500 KB HTML через `curl` и забивания контекста `fetchDigest` возвращает компактную карту `L1..LN` и кэширует страницу на 1 час (`ETag 304`), а повторный запрос по нужной секции или запросу отрабатывает за `2–5 мс`:
+
+```js
+const map = await fetchDigest("https://doc.rust-lang.org/std/string/struct.String.html");
+const detail = await fetchDigest("https://doc.rust-lang.org/std/string/struct.String.html", {
+  query: "utf8 capacity",
+  maxChars: 2000,
+});
+return { mapPreview: map.slice(0, 500), detail };
+```
+
 ## Справочник API
 
 ### Инструменты MCP-сервера `repl`
 
 | Инструмент | Параметры | Назначение |
 | :--- | :--- | :--- |
-| `execute` | `code` (обязателен), `cwd`, `timeoutMs` (`100..300000`), `maxOutputChars` (`120..24000`) | Выполняет JS-скрипт в QuickJS WASM и возвращает текст, консоль или изображения |
-| `search_tools` | `query`, `namespace`, `detail` (`summary` \| `signatures` \| `full`), `limit` (`1..100`) | BM25-поиск по локальным хэлперам и кэшированным/живым MCP-серверам |
+| `execute` | `code` (обязателен), `lang` (`js` \| `python`), `args`, `cwd`, `timeoutMs` (`100..300000`), `maxOutputChars` (`120..24000`, по умолч. `5000`) | Выполняет JS-скрипт в QuickJS WASM или прямой Python через UTF-8 `stdin` и возвращает сжатый вывод |
+| `search_tools` | `query`, `namespace`, `detail` (`summary` \| `signatures` \| `full`), `limit` (`1..100`, по умолч. `6`) | BM25-поиск по локальным хэлперам и кэшированным/живым MCP-серверам |
 
 Первой строкой скрипта можно задать лимиты через комментарий:
 
@@ -261,6 +289,7 @@ return JSON.parse(res.stdout);
 | :--- | :--- |
 | **Shell** | `` $`cmd` ``, `` $.pwsh`cmd` ``, `bash(cmd, opts?)`, `sh(cmd, opts?)`, `pwsh(cmd, opts?)`, `python(code, opts?)`, `py(code, opts?)` |
 | **Файлы** | `read(path, opts?)`, `readJson(path)`, `write(path, content, opts?)`, `edit(path, oldText, newText, opts?)`, `ls(dir?, opts?)`, `glob(pattern, opts?)`, `grep(pattern, opts?)` |
+| **Веб и сжатие** | `fetchDigest(url, opts?)` (`query`, `section`, `find`, `lines`, `fresh`, `blockPrivate`), `digest(text, opts?)`, `compact(text, opts?)` |
 | **Поиск и MCP** | `searchTools(q, opts?)`, `describeTool(name)`, `describeNamespace(ns)`, `mcp.listServers()`, `mcp.connect(srv)`, `mcp.call(srv, tool, args)`, `mcp.disconnect(srv)`, `mcp.listResources(srv)`, `mcp.readResource(srv, uri)`, `tools.<name>(args)`, `ALL_TOOLS` |
 | **Вывод и память** | `text(val)`, `image(val)`, `console.log(...)`, `exit()`, `store(key, val)`, `load(key)` |
 
@@ -282,7 +311,7 @@ return JSON.parse(res.stdout);
 
 | Репозиторий | Задача | Подтверждённый эффект |
 | :--- | :--- | :--- |
-| [antigravity-codemode](https://github.com/Tamat21/antigravity-codemode) | QuickJS WASM REPL и ленивый MCP-шлюз | `−24.9%` ходов, `−12.6%` квоты, `~2.7–4.1 ч` за 10 дней |
+| [antigravity-codemode](https://github.com/Tamat21/antigravity-codemode) | QuickJS WASM REPL, ленивый MCP-шлюз и дистиллятор веба/логов (`v1.3`) | `−31.2%` ходов, `−19.6%` квоты (`~25–30%` с v1.3), `~6.5–9.6 ч` за 15 дней |
 | [antigravity-lean-coding](https://github.com/Tamat21/antigravity-lean-coding) | Минимальные полные правки без лишних чтений | `−18.6%` стоимости, `−20.5%` времени, `−32.7%` кода и тестов |
 | [antigravity-read-guard-lite](https://github.com/Tamat21/antigravity-read-guard-lite) | Тихий `PreToolUse`-хук на `read_file` и правила контекста | `−5–8%` квоты и `~1–1.5 ч` авто (`−10–15%` с `/compact`) |
 | [antigravity-ast-grep](https://github.com/Tamat21/antigravity-ast-grep) | Tree-sitter `outline`, AST-поиск и пакетные codemod без MCP | `−35–60` ходов, `~8–15M` кэша и `~16–30 мин` за 7 дней |
@@ -303,6 +332,6 @@ return JSON.parse(res.stdout);
 **Насколько изолировано выполнение кода?**
 JS-код крутится в QuickJS WASM без `process`, `require` и `fetch`, с лимитом памяти `256 МБ`, таймаутом и защитой от рекурсивного удаления системных каталогов. Файловые и shell-хэлперы работают с правами вашего пользователя ОС.
 
-## Лицензия
+## Лицензия и благодарности
 
-Проект распространяется под лицензией [MIT](LICENSE).
+Проект распространяется под лицензией [MIT](LICENSE). Эвристики структурного сжатия веб-страниц и логов (`src/digest.mjs`, `src/web.mjs`) вдохновлены и адаптированы для кросс-платформенного Node.js из [QwinkleTee/fastsh](https://github.com/QwinkleTee/fastsh) (MIT).

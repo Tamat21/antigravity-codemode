@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0] - 2026-12-07
+
+### Added
+- **Smart Web & Log Distiller (`src/digest.mjs`, `src/web.mjs`)**, adapted for cross-platform Node.js 22 from [QwinkleTee/fastsh](https://github.com/QwinkleTee/fastsh) (MIT):
+  - `fetchDigest(url, opts?)`: zero-dependency HTTP/HTTPS fetcher with 1-hour disk + 64-entry RAM cache, `ETag`/`If-None-Match` `304` revalidation, SSRF & cross-origin redirect guards, 2 MiB streaming cap, binary detection, HTML-to-Markdown conversion, JSON schema distillation, and two-step `<5 ms` cached drill-down (`query`, `section`, `find`, `lines`).
+  - `digest(text, opts?)` & `compact(text, opts?)`: structural distiller for JSON, HTML, Markdown, unified diffs, and noisy build/test logs (strips ANSI/OSC escapes and `\r` progress bars, collapses repetitive lines, preserves 100% of error diagnostics).
+  - **Automatic smart overflow in `execute()` (`src/sandbox.mjs`)**: overflowing multi-line logs, JSON, HTML, Markdown, and diffs are structurally distilled inline while still saving the full raw output to `agy-codemode/out-*.txt`.
+- Added Tests 15–17 in `test/verify.mjs` covering log compaction, JSON schema distillation, smart overflow error preservation, cached `fetchDigest` + `ETag 304`, SSRF/redirect/binary guards, and `search_tools` indexing (`17/17` tests pass).
+- Refreshed real-world savings benchmarks (`README.md`, `README.en.md`, `assets/savings-dark.svg`, `assets/savings-light.svg`) across 74 Antigravity sessions over 15 days (`−31.2%` turns, `−19.6%` confirmed quota / `~$123.6`, plus `15.9×` spill & `10×–180×` web/API distillation benchmarks).
+
 ## [1.2.1] - 2026-12-05
 
 ### Fixed

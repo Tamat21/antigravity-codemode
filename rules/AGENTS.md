@@ -21,6 +21,7 @@
 
 - **Claude Code Shell**: `` await $`rg -l "foo" src`.text() ``, `.json()`, `.lines()`, `.nothrow()`, `.cwd(dir)`, `.timeout(ms)`, `.env(obj)`, `` $.pwsh`Get-Process` ``
 - **Files & Search** (async — always `await`): `read(path, opts?)`, `readJson(path)`, `write(path, content, opts?)`, `edit(path, oldText, newText, opts?)`, `ls(dir?)`, `glob(pattern, opts?)`, `grep(pattern, opts?)`, `bash(cmd, opts?)`, `pwsh(cmd, opts?)`, `python(code, opts?)` / `py(...)`
+- **Web & Log Distillation** (async — always `await`): `fetchDigest(url, opts?)` (1h cache + ETag `304` + SSRF guard; two-step drill-down via `{ query, section, find, lines, fresh }`), `digest(text, opts?)`, `compact(text, opts?)` (also runs automatically when `execute` output overflows)
 - **Pi 1.0 Output & State**: `text(val)`, `image(val)`, `console.log(...)`, `return val`, `exit()`, `store(key, val)` / `load(key)` (committed only on success), `// @options: {"max_output_tokens": 2000, "timeout_ms": 60000}` on line 1
 - **Discovery & MCP Gateway**: `ALL_TOOLS`, `searchTools(q, opts?)`, `describeTool(name)`, `describeNamespace(ns)`, `mcp.listServers()`, `mcp.connect(srv)`, `mcp.call(srv, tool, args)`, `mcp.disconnect(srv)`, `mcp.listResources(srv)`, `mcp.readResource(srv, uri)`
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fsp from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,7 @@ import { McpBridge } from "../src/mcp-bridge.mjs";
 import { CodeModeRunner } from "../src/sandbox.mjs";
 import { ToolSearchEngine } from "../src/search.mjs";
 import { buildLocalTools } from "../src/tools-local.mjs";
+import { clearWebCacheForTest } from "../src/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(__dirname, "..");
@@ -428,6 +430,180 @@ print(json.dumps({
 		const report = searchEngine.formatSearchReport({ query: "", limit: 15, detail: "signatures", maxChars: 900 });
 		assert.match(report, /folded to summary under 900-char budget/i);
 		assert.ok(report.length < 3200, `Expected compact folded search report, got ${report.length} chars`);
+	});
+
+	await test("15. Smart log compaction, JSON schema digest, and smart overflow in execute()", async () => {
+		const res = await runner.execute({
+			code: `
+				const noisy = [
+					"2026-12-07T01:00:01Z INFO fetching item 1001 (12ms)",
+					...Array.from({ length: 80 }, (_, i) => "\\x1b[32m2026-12-07T01:00:02Z INFO fetching item " + (1002 + i) + " (" + (10 + i) + "ms)\\x1b[0m"),
+					"Downloading 10%\\rDownloading 50%\\rDownloading 100%",
+					"ERROR: ECONNREFUSED on upstream db-primary:5432",
+					"    at connectPool (src/db.ts:88:12)",
+					...Array.from({ length: 40 }, () => "2026-12-07T01:00:09Z INFO heartbeat ok"),
+					"Summary: 120 processed, 1 failed",
+				].join("\\n");
+				const compacted = await compact(noisy, { maxChars: 1500 });
+
+				const bigJson = JSON.stringify(
+					Array.from({ length: 60 }, (_, i) => ({
+						id: i + 1,
+						name: "repo-" + i,
+						full_name: "org/repo-" + i,
+						description: "Long description text ".repeat(10),
+						stars: i * 17,
+					}))
+				);
+				const jsonDig = await digest(bigJson, { maxChars: 1200, meta: true });
+
+				return { compacted, jsonRatio: jsonDig.ratio, jsonText: jsonDig.text, hasFetch: typeof fetch };
+			`,
+		});
+		assert.equal(res.isError, false, res.text);
+		const data = JSON.parse(res.text.slice(res.text.indexOf("{")));
+		assert.equal(data.hasFetch, "undefined");
+		assert.ok(!data.compacted.includes("\x1b["), "ANSI escapes must be stripped");
+		assert.ok(data.compacted.includes("Downloading 100%") && !data.compacted.includes("Downloading 10%"));
+		assert.ok(data.compacted.includes("ECONNREFUSED on upstream db-primary:5432"), "Error line must be preserved");
+		assert.ok(data.compacted.includes("similar lines omitted") || data.compacted.includes("×40"));
+		assert.ok(data.jsonRatio >= 5, `Expected >=5x JSON compression, got ${data.jsonRatio}x`);
+		assert.match(data.jsonText, /JSON Array: 60 items/);
+
+		// Verify automatic smart-overflow distillation on huge multi-line output keeps middle errors + spill contract
+		const overflowRes = await runner.execute({
+			maxOutputChars: 900,
+			code: `
+				const lines = [
+					...Array.from({ length: 120 }, (_, i) => "2026-12-07T01:00:00Z INFO tick " + i),
+					"FATAL: buried middle error token=ERR_MID_99",
+					...Array.from({ length: 120 }, (_, i) => "2026-12-07T01:01:00Z INFO tock " + i),
+					"DONE exit=1",
+				];
+				text(lines.join("\\n"));
+			`,
+		});
+		assert.equal(overflowRes.isError, false, overflowRes.text);
+		assert.match(overflowRes.text, /smart-distilled \(log/);
+		assert.match(overflowRes.text, /truncated \d+ chars; full output saved to /);
+		assert.ok(overflowRes.text.includes("ERR_MID_99"), "Middle error must survive smart overflow");
+	});
+
+	await test("16. fetchDigest() HTML->MD map, 1h cache + ETag 304, drill-down, JSON & SSRF guards", async () => {
+		clearWebCacheForTest();
+		let htmlHits = 0;
+		const longSections = Array.from(
+			{ length: 20 },
+			(_, i) =>
+				`<h2>Section ${i + 1}</h2><p>${`Detailed documentation body paragraph for section ${i + 1}. `.repeat(12)}</p>`,
+		).join("\n");
+		const htmlPage = `<!doctype html><html><head><title>Retry Docs</title><style>.x{color:red}</style></head><body><nav>Home | Pricing | Login</nav><main><h1>Retry Policy Guide</h1><p>Intro text for testing.</p>${longSections}<h2>Backoff Formula</h2><p>Use exponential jitter with SECRET_BACKOFF_FACT=42ms base delay.</p><pre><code class="language-js">const delay = base * 2 ** attempt;</code></pre></main><footer>Copyright 2026</footer><script>alert('noise')</script></body></html>`;
+		const apiJson = JSON.stringify(
+			Array.from({ length: 40 }, (_, i) => ({
+				id: 1000 + i,
+				tag_name: `v1.${i}.0`,
+				name: `Release ${i}`,
+				body: "Changelog details ".repeat(25),
+			})),
+		);
+
+		const srv = http.createServer((req, res) => {
+			if (req.url === "/docs") {
+				htmlHits++;
+				if (req.headers["if-none-match"] === '"etag-docs-1"') {
+					res.writeHead(304, { etag: '"etag-docs-1"' });
+					res.end();
+					return;
+				}
+				res.writeHead(200, { "content-type": "text/html; charset=utf-8", etag: '"etag-docs-1"' });
+				res.end(htmlPage);
+				return;
+			}
+			if (req.url === "/api/releases") {
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end(apiJson);
+				return;
+			}
+			if (req.url === "/bin") {
+				res.writeHead(200, { "content-type": "application/pdf" });
+				res.end(Buffer.from("%PDF-1.4\0\0binary"));
+				return;
+			}
+			if (req.url === "/redir-ssrf") {
+				res.writeHead(302, { location: `http://localhost:${srv.address().port}/docs` });
+				res.end();
+				return;
+			}
+			res.writeHead(404);
+			res.end("not found");
+		});
+
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+		const port = srv.address().port;
+		const base = `http://127.0.0.1:${port}`;
+		try {
+			const r1 = await runner.execute({
+				code: `
+					const map = await fetchDigest("${base}/docs", { maxChars: 2200, meta: true });
+					const sec = await fetchDigest("${base}/docs", { section: "Backoff Formula", maxChars: 1500, meta: true });
+					const qry = await fetchDigest("${base}/docs", { query: "exponential jitter SECRET_BACKOFF_FACT", maxChars: 1500, meta: true });
+					const reval = await fetchDigest("${base}/docs", { ttlMs: 0, maxChars: 1500, meta: true });
+					const api = await fetchDigest("${base}/api/releases", { maxChars: 1500, meta: true });
+
+					let blockedMeta = false;
+					try { await fetchDigest("http://169.254.169.254/latest/meta-data/"); } catch (e) { blockedMeta = /metadata/i.test(String(e)); }
+					let blockedPriv = false;
+					try { await fetchDigest("${base}/docs", { blockPrivate: true, fresh: true }); } catch (e) { blockedPriv = /private|loopback/i.test(String(e)); }
+					let blockedRedir = false;
+					try { await fetchDigest("${base}/redir-ssrf", { fresh: true }); } catch (e) { blockedRedir = /private|internal|loopback/i.test(String(e)); }
+					let blockedBin = false;
+					try { await fetchDigest("${base}/bin", { fresh: true }); } catch (e) { blockedBin = /Binary/i.test(String(e)); }
+
+					return {
+						mapState: map.cacheState,
+						mapRatio: map.ratio,
+						mapText: map.text,
+						secState: sec.cacheState,
+						secText: sec.text,
+						qryText: qry.text,
+						revalState: reval.cacheState,
+						apiRatio: api.ratio,
+						apiText: api.text,
+						blockedMeta,
+						blockedPriv,
+						blockedRedir,
+						blockedBin,
+					};
+				`,
+			});
+			assert.equal(r1.isError, false, r1.text);
+			const d = JSON.parse(r1.text.slice(r1.text.indexOf("{")));
+			assert.equal(d.mapState, "miss");
+			assert.ok(d.mapRatio >= 3, `Expected >=3x HTML compression, got ${d.mapRatio}x`);
+			assert.ok(!d.mapText.includes("alert('noise')"), "Script tags must be stripped");
+			assert.ok(!d.mapText.includes("Pricing | Login"), "Nav tags must be stripped");
+			assert.ok(d.mapText.includes("Backoff Formula"), "Structural map should list headings");
+			assert.equal(d.secState, "hit", "Second fetchDigest should hit 1h cache");
+			assert.ok(d.secText.includes("SECRET_BACKOFF_FACT=42ms"));
+			assert.ok(d.qryText.includes("SECRET_BACKOFF_FACT=42ms"));
+			assert.equal(d.revalState, "304", "Expired cache with ETag should revalidate with 304");
+			assert.equal(htmlHits, 2, "Expected exactly 2 HTTP requests (initial + 304 revalidation)");
+			assert.ok(d.apiRatio >= 8, `Expected >=8x JSON API compression, got ${d.apiRatio}x`);
+			assert.match(d.apiText, /JSON Array: 40 items/);
+			assert.equal(d.blockedMeta, true);
+			assert.equal(d.blockedPriv, true);
+			assert.equal(d.blockedRedir, true);
+			assert.equal(d.blockedBin, true);
+		} finally {
+			await new Promise((resolve) => srv.close(resolve));
+		}
+	});
+
+	await test("17. search_tools indexes fetchDigest (web) and digest/compact (text)", async () => {
+		const webMatches = searchEngine.searchTools("fetchDigest html cache", { namespace: "web", limit: 3 });
+		assert.ok(webMatches.some((m) => m.name === "fetchDigest"), "Expected fetchDigest in web namespace");
+		const txtMatches = searchEngine.searchTools("compact log error", { namespace: "text", limit: 3 });
+		assert.ok(txtMatches.some((m) => m.name === "compact"), "Expected compact in text namespace");
 	});
 } finally {
 	await bridge.disconnectAll();

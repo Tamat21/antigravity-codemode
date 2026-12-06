@@ -20,6 +20,7 @@ const EXECUTE_DESCRIPTION = [
 	"Globals: `` $`cmd ${arg}` `` (.text(), .json(), .lines(), .nothrow(), .cwd(), .timeout(), .env(), $.pwsh),",
 	"read(path, opts?), readJson(path), write(path, content, opts?), edit(path, oldText, newText, opts?),",
 	"ls(dir?), glob(pattern, opts?), grep(pattern, opts?), bash(cmd, opts?), pwsh(cmd, opts?), python(code, opts?)/py(...),",
+	"fetchDigest(url, opts?), digest(text, opts?), compact(text, opts?),",
 	"tools.<name>(args), ALL_TOOLS, searchTools(q, opts?), describeTool(name), describeNamespace(ns),",
 	"text(val), image(val), console.*, exit(), store(k, v)/load(k),",
 	"mcp.{listServers,connect,disconnect,call,listResources,readResource}.",
@@ -67,7 +68,7 @@ const runner = new CodeModeRunner({
 });
 
 const server = new Server(
-	{ name: "codemode-repl", version: "1.2.1" },
+	{ name: "codemode-repl", version: "1.3.0" },
 	{ capabilities: { tools: {} } },
 );
 

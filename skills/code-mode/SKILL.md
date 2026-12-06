@@ -76,7 +76,24 @@ print(json.dumps({"arg": sys.argv[1], "ok": bool(re.search(r"[/\\]", "a\\b"))}, 
 return JSON.parse(res.stdout);
 ```
 
-## 6. Adding Code-Mode-Only MCP Servers (0 Context Tokens)
+## 6. Smart Web & Log Distillation (`fetchDigest`, `digest`, `compact`)
+
+Use `fetchDigest(url, opts?)` instead of raw `curl` / `urllib` when inspecting web docs, articles, or large JSON APIs (e.g., GitHub API): the first call returns a compact line-numbered structural map (`L1..LN`) and caches the page for 1 hour (`ETag 304`); follow-up calls drill down in `<5 ms` without re-downloading:
+
+```js
+// Step 1: fetch & build structural map (cached 1h, SSRF-guarded)
+const map = await fetchDigest("https://doc.rust-lang.org/std/string/struct.String.html");
+// Step 2: drill into exact section/query from cache (<5 ms)
+const snippet = await fetchDigest("https://doc.rust-lang.org/std/string/struct.String.html", {
+  query: "utf8 capacity reallocation",
+  maxChars: 2000,
+});
+return { mapPreview: map.slice(0, 600), snippet };
+```
+
+Use `compact(logText)` or `digest(rawJsonOrHtml)` directly on large outputs (overflowing `execute` outputs also auto-distill while saving the full text to a temp file).
+
+## 7. Adding Code-Mode-Only MCP Servers (0 Context Tokens)
 
 Put servers you only want inside Code Mode into `~/.gemini/config/codemode-mcp.json` (on Windows: `%USERPROFILE%\.gemini\config\codemode-mcp.json`) or `plugins/codemode/codemode-mcp.json`:
 
