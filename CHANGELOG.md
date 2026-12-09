@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.0] - 2026-12-09
+
+### Added & Improved (adapted from `QwinkleTee/fastsh` v1.4, MIT)
+- **Zero-count false-positive guard (`src/digest.mjs`)**: `containsKeywordOutsideZeroCount()` prevents strings like `0 errors`, `0 failed`, `Errors: 0`, and `failed=0` from being misclassified as errors/warnings while still flagging non-zero counts (`10 failed`).
+- **Passing-test & build-chatter folding (`src/digest.mjs`)**: `compactLog()` automatically folds multi-line passing test runs (`pytest`, `go test`, `cargo test`, `jest`/`vitest`, `✓ `) and build chatter (`Compiling ...`, `Downloading ...`, `Checking ...`) — cutting test/build log size by **63.6%–90.0%** vs `v1.3.0` while keeping 100% of failures.
+- **Error-over-warning diagnostic priority (`src/digest.mjs`)**: when a log exceeds `maxChars`, hard error blocks (with 1-line pre-context and up to 5 stack continuation lines) are allocated budget before warnings so hundreds of compiler warnings cannot crowd out a fatal error.
+- **Markdown breadcrumbs, boilerplate demotion & identifier splitting (`src/digest.mjs`)**: `find` and `query` drill-downs include `H1 > H2 > H3` heading breadcrumbs, split chunks cleanly on Markdown headings, expand camelCase/snake_case query terms, and demote boilerplate sections (`Trait Implementations`, `Blanket Implementations`, `References`) in structural maps.
+- **JSON-LD & `<meta>` HTML fallback (`src/digest.mjs`)**: `htmlToMarkdown()` extracts `headline`, `articleBody`, and `description` from `<script type="application/ld+json">` (depth-bounded) and OpenGraph/meta tags when stripped HTML is thin (JS-rendered SPA pages).
+- **Hardened IPv6 SSRF, fail-closed DNS, atomic cache writes & bounded GC (`src/web.mjs`, `src/sandbox.mjs`, `src/tools-local.mjs`)**: blocks hex IPv4-mapped (`::ffff:a9fe:a9fe`), NAT64 (`64:ff9b::/96`), Teredo (`2001::/32`), 6to4 (`2002::/16`), site-local (`fec0::/10`), and benchmarking (`198.18.0.0/15`) ranges; fails closed on DNS lookup failures; writes web cache atomically via temp+rename; and adds shared 24h / 64 MiB GC (`gcDirectoryFiles`) for both web cache and overflow temp files.
+- Added Tests 18–20 in `test/verify.mjs` (`20/20` tests pass) and refreshed empirical savings across **86 sessions / 17 days** (`1,783` turns saved, `282.5M` cache + `5.93M` input + `1.83M` output, `85` live `smart-distilled` hits).
+
 ## [1.3.0] - 2026-12-07
 
 ### Added

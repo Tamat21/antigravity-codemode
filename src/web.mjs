@@ -9,8 +9,8 @@ import { detectKind, digestDocument, digestJson, htmlToMarkdown, stripAnsiAndPro
 /**
  * Cached HTTP/HTTPS fetcher + smart web distiller for Code Mode (`fetchDigest`).
  *
- * Two-step structural-map caching (1h disk + 64-entry RAM LRU + ETag/304) and
- * SSRF/redirect/binary guardrails are adapted for Node.js 22 from QwinkleTee/fastsh (MIT).
+ * Two-step structural-map caching (1h disk + 64-entry RAM LRU + ETag/304 + atomic writes + GC)
+ * and fail-closed SSRF/IPv6/redirect/binary guardrails are adapted for Node.js 22 from QwinkleTee/fastsh v1.4 (MIT).
  */
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -20,7 +20,14 @@ const MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB text cap
 const MAX_REDIRECT_HOPS = 5;
 const DEFAULT_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MAX_MEM_ENTRIES = 64;
-const USER_AGENT = "antigravity-codemode/1.3.0 (+https://github.com/Tamat21/antigravity-codemode)";
+const DISK_GC_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DISK_GC_MAX_BYTES = 64 * 1024 * 1024; // 64 MiB
+const DISK_GC_SCAN_CAP = 2048;
+const DISK_GC_INTERVAL_MS = 5 * 60 * 1000; // throttle GC to >= 5 min or every 16 writes
+const USER_AGENT = "antigravity-codemode/1.4.0 (+https://github.com/Tamat21/antigravity-codemode)";
+
+let webCacheWriteSeq = 0;
+let lastWebCacheGcAt = 0;
 
 const ALWAYS_BLOCKED_HOSTS = new Set([
 	"metadata.google.internal",
@@ -52,37 +59,125 @@ function urlCacheKey(urlHref) {
 function isIpv4PrivateOrReserved(ip) {
 	const parts = ip.split(".").map((x) => Number.parseInt(x, 10));
 	if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return true;
-	const [a, b] = parts;
+	const [a, b, c] = parts;
 	if (a === 0) return true; // 0.0.0.0/8
 	if (a === 10) return true; // 10.0.0.0/8
 	if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
 	if (a === 127) return true; // loopback
 	if (a === 169 && b === 254) return true; // link-local / cloud metadata
 	if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+	if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF protocol / TEST-NET-1
 	if (a === 192 && b === 168) return true; // 192.168.0.0/16
-	if (a === 192 && b === 0 && parts[2] === 2) return true; // TEST-NET-1
+	if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking 198.18.0.0/15
+	if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
+	if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
 	if (a >= 224) return true; // multicast / reserved
 	return false;
 }
 
+/**
+ * Parse a canonical or compressed IPv6 literal (including embedded IPv4 tail) into 8 x 16-bit groups.
+ */
+function parseIpv6Groups(rawIp) {
+	const noZone = rawIp.split("%")[0].toLowerCase();
+	let work = noZone;
+	const lastColon = work.lastIndexOf(":");
+	if (lastColon !== -1 && work.slice(lastColon + 1).includes(".")) {
+		const v4Parts = work.slice(lastColon + 1).split(".").map((x) => Number.parseInt(x, 10));
+		if (v4Parts.length !== 4 || v4Parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
+			return null;
+		}
+		const hi = ((v4Parts[0] << 8) | v4Parts[1]).toString(16);
+		const lo = ((v4Parts[2] << 8) | v4Parts[3]).toString(16);
+		work = `${work.slice(0, lastColon)}:${hi}:${lo}`;
+	}
+	const halves = work.split("::");
+	if (halves.length > 2) return null;
+	const left = halves[0] ? halves[0].split(":") : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+	const missing = 8 - (left.length + right.length);
+	if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+	const full = [...left, ...Array(Math.max(0, missing)).fill("0"), ...right];
+	if (full.length !== 8) return null;
+	const groups = [];
+	for (const seg of full) {
+		if (!/^[0-9a-f]{1,4}$/.test(seg)) return null;
+		groups.push(Number.parseInt(seg, 16));
+	}
+	return groups;
+}
+
+function groupsToIpv4(g6, g7) {
+	return `${(g6 >> 8) & 0xff}.${g6 & 0xff}.${(g7 >> 8) & 0xff}.${g7 & 0xff}`;
+}
+
 function isMetadataIp(ip) {
-	const low = ip.toLowerCase().replace(/^::ffff:/, "");
-	return low === "169.254.169.254" || low === "169.254.170.2" || low === "fd00:ec2::254";
+	const clean = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+	if (clean === "169.254.169.254" || clean === "169.254.170.2" || clean === "fd00:ec2::254") return true;
+	const groups = parseIpv6Groups(clean);
+	if (!groups) return false;
+	// fd00:ec2::254
+	if (
+		groups[0] === 0xfd00 &&
+		groups[1] === 0x0ec2 &&
+		groups[2] === 0 &&
+		groups[3] === 0 &&
+		groups[4] === 0 &&
+		groups[5] === 0 &&
+		groups[6] === 0 &&
+		groups[7] === 0x0254
+	) {
+		return true;
+	}
+	// IPv4-mapped ::ffff:169.254.169.254 or NAT64 64:ff9b::169.254.169.254
+	const isV4Mapped =
+		groups[0] === 0 &&
+		groups[1] === 0 &&
+		groups[2] === 0 &&
+		groups[3] === 0 &&
+		groups[4] === 0 &&
+		groups[5] === 0xffff;
+	const isNat64 =
+		groups[0] === 0x0064 &&
+		groups[1] === 0xff9b &&
+		groups[2] === 0 &&
+		groups[3] === 0 &&
+		groups[4] === 0 &&
+		groups[5] === 0;
+	if (isV4Mapped || isNat64) {
+		const embedded = groupsToIpv4(groups[6], groups[7]);
+		return embedded === "169.254.169.254" || embedded === "169.254.170.2";
+	}
+	return false;
 }
 
 export function isPrivateOrReservedIp(ip) {
 	const clean = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
 	if (!clean) return true;
-	if (clean.startsWith("::ffff:")) {
-		return isIpv4PrivateOrReserved(clean.slice(7));
-	}
 	const fam = net.isIP(clean);
 	if (fam === 4) return isIpv4PrivateOrReserved(clean);
 	if (fam === 6) {
-		if (clean === "::" || clean === "::1") return true;
-		if (clean.startsWith("fc") || clean.startsWith("fd")) return true; // ULA fc00::/7
-		if (/^fe[89ab]/i.test(clean)) return true; // link-local fe80::/10
-		if (clean.startsWith("ff")) return true; // multicast
+		const g = parseIpv6Groups(clean);
+		if (!g) return true;
+		const allZeroPrefix = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
+		// :: (unspecified) and ::1 (loopback)
+		if (allZeroPrefix && g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+		// ::ffff:0:0/96 (IPv4-mapped, dotted or hex)
+		if (allZeroPrefix && g[5] === 0xffff) return isIpv4PrivateOrReserved(groupsToIpv4(g[6], g[7]));
+		// 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
+		if (g[0] === 0x0064 && g[1] === 0xff9b && (g[2] === 0 || g[2] === 1)) return true;
+		// 100::/64 (discard-only)
+		if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+		// 2001::/32 (Teredo) and 2001:db8::/32 (documentation)
+		if (g[0] === 0x2001 && (g[1] === 0x0000 || g[1] === 0x0db8)) return true;
+		// 2002::/16 (6to4 tunneling)
+		if (g[0] === 0x2002) return true;
+		// fc00::/7 (ULA)
+		if ((g[0] & 0xfe00) === 0xfc00) return true;
+		// fe80::/10 (link-local) and fec0::/10 (deprecated site-local)
+		if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0) return true;
+		// ff00::/8 (multicast)
+		if ((g[0] & 0xff00) === 0xff00) return true;
 		return false;
 	}
 	return true;
@@ -106,12 +201,15 @@ async function assertUrlAllowed(urlObj, { blockPrivate = false } = {}) {
 		return;
 	}
 
+	// Fail-closed DNS resolution: never bypass SSRF validation on DNS lookup failure
 	let records;
 	try {
 		records = await dns.lookup(host, { all: true, verbatim: true });
-	} catch {
-		// Let fetch surface DNS error cleanly if unresolvable
-		return;
+	} catch (err) {
+		throw new Error(`DNS resolution failed for ${host}: ${err?.code || err?.message || String(err)}`);
+	}
+	if (!Array.isArray(records) || records.length === 0) {
+		throw new Error(`DNS resolution returned no addresses for ${host}`);
 	}
 	for (const rec of records) {
 		if (isMetadataIp(rec.address)) {
@@ -167,13 +265,113 @@ async function readCache(key) {
 	return null;
 }
 
+/**
+ * Bounded directory GC shared by web cache and temp overflow files.
+ * Evicts files matching `nameRx` older than `ttlMs`, then oldest files until under `maxTotalBytes` & `maxFiles`.
+ */
+export async function gcDirectoryFiles(
+	dir,
+	{
+		nameRx = /.*/,
+		now = Date.now(),
+		ttlMs = DISK_GC_TTL_MS,
+		maxTotalBytes = DISK_GC_MAX_BYTES,
+		maxFiles = 512,
+		keepName = "",
+		scanCap = DISK_GC_SCAN_CAP,
+	} = {},
+) {
+	let names;
+	try {
+		names = await fsp.readdir(dir);
+	} catch {
+		return { scanned: 0, deleted: 0 };
+	}
+
+	const entries = [];
+	let scanned = 0;
+	let deleted = 0;
+	let keptBytes = 0;
+	let keptFiles = 0;
+	for (const name of names) {
+		if (scanned >= scanCap) break;
+		if (!nameRx.test(name)) continue;
+		scanned++;
+		const fullPath = path.join(dir, name);
+		let st;
+		try {
+			st = await fsp.stat(fullPath);
+		} catch {
+			continue;
+		}
+		if (!st.isFile()) continue;
+		if (name === keepName) {
+			keptBytes += st.size;
+			keptFiles++;
+			continue;
+		}
+		// Clean up orphan .tmp files older than 5 min immediately
+		const effectiveTtl = name.endsWith(".tmp") ? 5 * 60 * 1000 : ttlMs;
+		if (now - st.mtimeMs > effectiveTtl) {
+			try {
+				await fsp.unlink(fullPath);
+				deleted++;
+			} catch {
+				// Best effort
+			}
+			continue;
+		}
+		entries.push({ fullPath, size: st.size, mtimeMs: st.mtimeMs });
+	}
+
+	let totalBytes = keptBytes + entries.reduce((sum, e) => sum + e.size, 0);
+	let totalFiles = keptFiles + entries.length;
+	if (totalBytes > maxTotalBytes || totalFiles > maxFiles) {
+		entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+		for (const item of entries) {
+			if (totalBytes <= maxTotalBytes && totalFiles <= maxFiles) break;
+			try {
+				await fsp.unlink(item.fullPath);
+				totalBytes -= item.size;
+				totalFiles--;
+				deleted++;
+			} catch {
+				// Best effort
+			}
+		}
+	}
+	return { scanned, deleted };
+}
+
 async function writeCache(key, entry) {
 	touchMemCache(key, entry);
+	const dir = cacheDir();
+	const finalName = `${key}.json`;
+	const finalPath = path.join(dir, finalName);
+	const tmpPath = path.join(dir, `${key}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`);
 	try {
-		await fsp.mkdir(cacheDir(), { recursive: true });
-		await fsp.writeFile(path.join(cacheDir(), `${key}.json`), JSON.stringify(entry), "utf8");
+		await fsp.mkdir(dir, { recursive: true });
+		await fsp.writeFile(tmpPath, JSON.stringify(entry), "utf8");
+		await fsp.rename(tmpPath, finalPath);
+		webCacheWriteSeq++;
+		const now = Date.now();
+		if (webCacheWriteSeq % 16 === 0 || now - lastWebCacheGcAt >= DISK_GC_INTERVAL_MS) {
+			lastWebCacheGcAt = now;
+			void gcDirectoryFiles(dir, {
+				nameRx: /^[0-9a-f]{16,32}(?:\.[^.]+)*\.(?:json|tmp)$/i,
+				now,
+				ttlMs: DISK_GC_TTL_MS,
+				maxTotalBytes: DISK_GC_MAX_BYTES,
+				maxFiles: 512,
+				keepName: finalName,
+			});
+		}
 	} catch {
-		// Best effort disk cache
+		try {
+			await fsp.unlink(tmpPath);
+		} catch {
+			// Best effort cleanup
+		}
 	}
 }
 

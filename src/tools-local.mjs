@@ -4,7 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { compactLog, smartDigest } from "./digest.mjs";
-import { execFetchDigest } from "./web.mjs";
+import { execFetchDigest, gcDirectoryFiles } from "./web.mjs";
 
 const DEFAULT_READ_MAX_BYTES = 512 * 1024;
 const MAX_SHELL_OUTPUT_BYTES = 1024 * 1024;
@@ -213,18 +213,32 @@ function capBufferOutput(buf) {
 	};
 }
 
+let cmdLogWriteSeq = 0;
+let lastCmdLogGcAt = 0;
+
 async function persistOverflowLog(stdoutBuf, stderrBuf) {
 	const logDir = path.join(os.tmpdir(), "agy-codemode");
 	await fsp.mkdir(logDir, { recursive: true });
-	const logPath = path.join(
-		logDir,
-		`cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.log`,
-	);
+	const fileName = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.log`;
+	const logPath = path.join(logDir, fileName);
 	const parts = [stdoutBuf];
 	if (stderrBuf.length > 0) {
 		parts.push(Buffer.from("\n--- STDERR ---\n", "utf8"), stderrBuf);
 	}
 	await fsp.writeFile(logPath, Buffer.concat(parts));
+	cmdLogWriteSeq++;
+	const now = Date.now();
+	if (cmdLogWriteSeq % 16 === 0 || now - lastCmdLogGcAt >= 5 * 60 * 1000) {
+		lastCmdLogGcAt = now;
+		void gcDirectoryFiles(logDir, {
+			nameRx: /^(?:out-[\w-]+\.txt|cmd-[\w-]+\.log)$/i,
+			now,
+			ttlMs: 24 * 60 * 60 * 1000,
+			maxTotalBytes: 64 * 1024 * 1024,
+			maxFiles: 256,
+			keepName: fileName,
+		});
+	}
 	return logPath;
 }
 

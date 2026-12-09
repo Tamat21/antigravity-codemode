@@ -1,51 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 426" width="920" height="426" role="img" aria-label="antigravity-codemode savings">
 <rect width="920" height="426" rx="12" fill="#0D1117"/>
 <rect x="16" y="16" width="888" height="394" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1"/>
-<text x="36" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#E6EDF3">antigravity-codemode v1.3 — экономия токенов и времени (74 сессии, 15 дней)</text>
-<text x="36" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B949E">1 467 вызовов execute (1 340 успешных) · 2 770 внутренних операций · + v1.3 smartDigest / fetchDigest (10×–180×)</text>
+<text x="36" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#E6EDF3">antigravity-codemode v1.4 — экономия токенов и времени (86 сессий, 17 дней)</text>
+<text x="36" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B949E">1 710 вызовов execute (1 563 успешных) · 3 073 внутренних операций · 85 живых smart-distilled (до 84.9×)</text>
 <rect x="36" y="88" width="414" height="270" rx="10" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
 <text x="54" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">Сокращение ходов и ожидания</text>
 <text x="54" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#8B949E">Ходы модели</text>
-<rect x="362" y="125" width="70" height="22" rx="11" fill="#12261E" stroke="#238636" stroke-width="1"/><text x="397.0" y="140.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#3FB950">−31.2%</text>
+<rect x="362" y="125" width="70" height="22" rx="11" fill="#12261E" stroke="#238636" stroke-width="1"/><text x="397.0" y="140.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#3FB950">−27.3%</text>
 <text x="54" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8B949E">Без Code Mode</text>
-<text x="432" y="164" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8B949E">5 017</text>
+<text x="432" y="164" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8B949E">6 542</text>
 <rect x="54" y="172" width="378" height="14" rx="4" fill="#21262D"/>
 <rect x="54" y="172" width="378" height="14" rx="4" fill="#6E7681"/>
 <text x="54" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#E6EDF3">С Code Mode</text>
-<text x="432" y="205" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">3 450</text>
+<text x="432" y="205" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">4 759</text>
 <rect x="54" y="213" width="378" height="14" rx="4" fill="#21262D"/>
-<rect x="54" y="213" width="260" height="14" rx="4" fill="#3FB950"/>
+<rect x="54" y="213" width="275" height="14" rx="4" fill="#3FB950"/>
 <text x="54" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8B949E">Убрано лишних ходов</text>
-<text x="432" y="250" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#58A6FF">1 567 (31.2%)</text>
+<text x="432" y="250" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#58A6FF">1 783 (27.3%)</text>
 <rect x="54" y="258" width="378" height="10" rx="4" fill="#21262D"/>
-<rect x="54" y="258" width="118" height="10" rx="4" fill="#58A6FF"/>
+<rect x="54" y="258" width="103" height="10" rx="4" fill="#58A6FF"/>
 <rect x="54" y="282" width="378" height="60" rx="8" fill="#161B22" stroke="#30363D" stroke-width="1"/>
 <text x="68" y="305" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8B949E">Сэкономлено чистого ожидания</text>
-<text x="418" y="307" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#3FB950">~6.5–9.6 ч</text>
-<text x="68" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">392–577 мин · ход 15.0 с (мед.) / 22.1 с (ср.) · скрипт 2.1 с</text>
+<text x="418" y="307" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#3FB950">~7.9–11.1 ч</text>
+<text x="68" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">475–667 мин · ход 16.0 с (мед.) / 22.4 с (ср.) · скрипт 1.9 с</text>
 <rect x="470" y="88" width="414" height="270" rx="10" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
 <text x="488" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">Экономия токенов и квоты</text>
 <text x="488" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#8B949E">Стоимость квоты (API-экв.)</text>
-<rect x="796" y="125" width="70" height="22" rx="11" fill="#12261E" stroke="#238636" stroke-width="1"/><text x="831.0" y="140.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#3FB950">−19.6%</text>
+<rect x="796" y="125" width="70" height="22" rx="11" fill="#12261E" stroke="#238636" stroke-width="1"/><text x="831.0" y="140.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#3FB950">−15.0%</text>
 <text x="488" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8B949E">Без Code Mode</text>
-<text x="866" y="164" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8B949E">$631.0</text>
+<text x="866" y="164" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8B949E">$913.5</text>
 <rect x="488" y="172" width="378" height="14" rx="4" fill="#21262D"/>
 <rect x="488" y="172" width="378" height="14" rx="4" fill="#6E7681"/>
 <text x="488" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#E6EDF3">С Code Mode</text>
-<text x="866" y="205" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">$507.4</text>
+<text x="866" y="205" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">$776.4</text>
 <rect x="488" y="213" width="378" height="14" rx="4" fill="#21262D"/>
-<rect x="488" y="213" width="304" height="14" rx="4" fill="#3FB950"/>
-<text x="488" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#8B949E">Сэкономлено токенов (база)</text>
-<text x="866" y="252" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#3FB950">−$123.6 за 15 дней</text>
+<rect x="488" y="213" width="321" height="14" rx="4" fill="#3FB950"/>
+<text x="488" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#8B949E">Сэкономлено токенов (подтв.)</text>
+<text x="866" y="252" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#3FB950">−$137.1 за 17 дней</text>
 <rect x="488" y="268" width="118" height="74" rx="8" fill="#161B22" stroke="#30363D" stroke-width="1"/>
 <text x="547" y="293" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#8B949E">cache_read</text>
-<text x="547" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#58A6FF">~252.7M</text>
+<text x="547" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#58A6FF">~282.5M</text>
 <rect x="618" y="268" width="118" height="74" rx="8" fill="#161B22" stroke="#30363D" stroke-width="1"/>
 <text x="677" y="293" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#8B949E">input</text>
-<text x="677" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#3FB950">~4.85M</text>
+<text x="677" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#3FB950">~5.93M</text>
 <rect x="748" y="268" width="118" height="74" rx="8" fill="#161B22" stroke="#30363D" stroke-width="1"/>
 <text x="807" y="293" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#8B949E">output</text>
-<text x="807" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#3FB950">~1.61M</text>
-<text x="36" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#8B949E">Подтверждённая база (74 сессии): −31.2% ходов · −19.6% квоты (~$247/мес API-экв.) · макс. 84 операции за ход</text>
-<text x="36" y="399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#3FB950">Новое в v1.3.0: авто-сжатие spill-логов 15.9× · fetchDigest 10.1× (GitHub API) – 179.9× (HTML-доки, 2–5 мс кэш) → всего ~25–30% квоты</text>
+<text x="807" y="324" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18.5" font-weight="700" fill="#3FB950">~1.83M</text>
+<text x="36" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#8B949E">Подтверждено (86 сессий): −27.3% ходов · −$137.1 (~$242/мес; −19.6% на кодовых сессиях) · 1.62M симв. отсечено smart-distilled</text>
+<text x="36" y="399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#3FB950">Новое в v1.4.0: логи тестов/сборки −64–90% vs v1.3 · приоритет ошибок над warning · JSON-LD SPA · крошки H1&gt;H2 · IPv6 SSRF + авто-GC</text>
 </svg>

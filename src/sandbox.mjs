@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-codemode";
 import { formatSmartOverflow } from "./digest.mjs";
 import { buildLocalTools } from "./tools-local.mjs";
+import { gcDirectoryFiles } from "./web.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
@@ -43,14 +44,28 @@ function formatValue(val) {
 	}
 }
 
+let overflowWriteSeq = 0;
+let lastOverflowGcAt = 0;
+
 async function persistOverflowText(fullText) {
 	const dir = path.join(os.tmpdir(), "agy-codemode");
 	await fsp.mkdir(dir, { recursive: true });
-	const filePath = path.join(
-		dir,
-		`out-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`,
-	);
+	const fileName = `out-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`;
+	const filePath = path.join(dir, fileName);
 	await fsp.writeFile(filePath, fullText, "utf8");
+	overflowWriteSeq++;
+	const now = Date.now();
+	if (overflowWriteSeq % 16 === 0 || now - lastOverflowGcAt >= 5 * 60 * 1000) {
+		lastOverflowGcAt = now;
+		void gcDirectoryFiles(dir, {
+			nameRx: /^(?:out-[\w-]+\.txt|cmd-[\w-]+\.log)$/i,
+			now,
+			ttlMs: 24 * 60 * 60 * 1000,
+			maxTotalBytes: 64 * 1024 * 1024,
+			maxFiles: 256,
+			keepName: fileName,
+		});
+	}
 	return filePath;
 }
 

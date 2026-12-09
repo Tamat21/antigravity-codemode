@@ -1,7 +1,7 @@
 {
   "name": "codemode",
   "displayName": "Code Mode (Pi QuickJS + Claude Code REPL + MCP Gateway)",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Token-saving Code Mode skill and plugin for Google Antigravity: execute multi-step JS pipelines in a sandboxed QuickJS WASM VM with $ shell ergonomics, store/load state, and lazy MCP orchestration.",
   "repository": "https://github.com/Tamat21/antigravity-codemode",
   "homepage": "https://github.com/Tamat21/antigravity-codemode#readme",

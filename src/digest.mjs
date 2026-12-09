@@ -1,18 +1,133 @@
 /**
  * Smart text, log, JSON, HTML, Markdown, and diff distiller for Code Mode.
  *
- * Compression heuristics (structural line-numbered maps, two-step drill-down,
- * JSON schema distillation, ANSI/progress stripping, and error-preserving log
- * compaction) are adapted for pure cross-platform Node.js from QwinkleTee/fastsh (MIT).
+ * Compression heuristics (structural line-numbered maps, heading breadcrumbs,
+ * two-step drill-down, JSON schema & JSON-LD distillation, ANSI/progress stripping,
+ * passing-test/build-chatter folding, zero-count guards, and error-prioritized log
+ * compaction) are adapted for pure cross-platform Node.js from QwinkleTee/fastsh v1.4 (MIT).
  */
 
 const ANSI_OSC_RX = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const ANSI_CSI_RX = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const ANSI_OTHER_RX = /\x1b[@-Z\\-_]/g;
 
-const ERROR_LINE_RX =
-	/\b(?:error|err!|failed|failure|fatal|panic|panicked|exception|traceback|assertionerror|syntaxerror|typeerror|referenceerror|rangeerror|enoent|eacces|econnrefused|etimedout|segfault|unhandled|exit\s+code\s+[1-9]\d*|status[=:]\s*[45]\d\d|not ok\b|FAIL\b)\b|^\s*E\s{3,}|^npm ERR!|^error\[E\d+\]/i;
+const HARD_ERROR_STRICT_RX =
+	/\b(?:err!|fatal|panic|panicked|panicking|exception|traceback|assertionerror|syntaxerror|typeerror|referenceerror|rangeerror|enoent|eacces|econnrefused|etimedout|segfault|unhandled|exit\s+code\s+[1-9]\d*|status[=:]\s*[45]\d\d|not ok\b|FAIL\b)\b|^\s*E\s{3,}|^npm ERR!|^error\[E\d+\]/i;
+const WARNING_STRICT_RX = /\b(?:deprecationwarning|futurewarning|runtimewarning|userwarning)\b|\[WARN\]/i;
 const STACK_CONT_RX = /^\s+(?:at\s+|File\s+"|-->\s+|Caused by:|\d+\s*\|\s*|\^+~*)/;
+const BOILERPLATE_HEADING_RX =
+	/^(?:trait implementations|auto trait implementations|blanket implementations|references|bibliography|footnotes|see also|external links|table of contents)\b/i;
+
+function isIdentChar(ch) {
+	if (!ch) return false;
+	const c = ch.charCodeAt(0);
+	return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
+}
+
+/**
+ * Returns true if `keyword` occurs as an identifier-bounded token that is NOT part of a zero count
+ * such as "0 errors", "0 failed", "Errors: 0", or "failed=0" (while preserving "10 failed").
+ */
+export function containsKeywordOutsideZeroCount(text, keyword, allowPluralS = false) {
+	if (!text || !keyword) return false;
+	const lower = text.toLowerCase();
+	const kw = keyword.toLowerCase();
+	let start = 0;
+	while (start < lower.length) {
+		const pos = lower.indexOf(kw, start);
+		if (pos === -1) return false;
+		let after = pos + kw.length;
+		if (allowPluralS && lower[after] === "s") after++;
+		const leftOk = pos === 0 || !isIdentChar(lower[pos - 1]);
+		const rightOk = after >= lower.length || !isIdentChar(lower[after]);
+		if (!leftOk || !rightOk) {
+			start = pos + 1;
+			continue;
+		}
+
+		// Ignore `<standalone '0'> <kw>` (e.g. "0 errors", "0 failed") while keeping "10 failed".
+		let p = pos;
+		while (p > 0 && (lower[p - 1] === " " || lower[p - 1] === "\t")) p--;
+		const precededByZero =
+			p > 0 && lower[p - 1] === "0" && (p < 2 || !isIdentChar(lower[p - 2]));
+
+		// Ignore `<kw>[s][:|=] <standalone '0'>` (e.g. "Errors: 0", "failed=0").
+		let q = after;
+		let followedByZero = false;
+		if (q < lower.length && (lower[q] === ":" || lower[q] === "=")) {
+			q++;
+			while (q < lower.length && (lower[q] === " " || lower[q] === "\t")) q++;
+			if (lower[q] === "0" && (q + 1 >= lower.length || !isIdentChar(lower[q + 1]))) {
+				followedByZero = true;
+			}
+		}
+
+		if (!precededByZero && !followedByZero) return true;
+		start = after;
+	}
+	return false;
+}
+
+function isHardErrorLine(trimmed) {
+	if (!trimmed) return false;
+	if (HARD_ERROR_STRICT_RX.test(trimmed)) return true;
+	if (containsKeywordOutsideZeroCount(trimmed, "error", true)) return true;
+	if (containsKeywordOutsideZeroCount(trimmed, "failed", false)) return true;
+	if (containsKeywordOutsideZeroCount(trimmed, "failure", true)) return true;
+	return false;
+}
+
+function isWarningLine(trimmed) {
+	if (!trimmed) return false;
+	if (WARNING_STRICT_RX.test(trimmed)) return true;
+	if (containsKeywordOutsideZeroCount(trimmed, "warning", true)) return true;
+	if (containsKeywordOutsideZeroCount(trimmed, "warn", false)) return true;
+	return false;
+}
+
+function isBuildChatterLine(trimmed) {
+	return (
+		trimmed.startsWith("Compiling ") ||
+		trimmed.startsWith("Downloading ") ||
+		trimmed.startsWith("Downloaded ") ||
+		trimmed.startsWith("Updating ") ||
+		trimmed.startsWith("Blocking waiting for file lock") ||
+		trimmed.startsWith("Locking ") ||
+		trimmed.startsWith("Fresh ") ||
+		trimmed.startsWith("Checking ") ||
+		trimmed.startsWith("npm http fetch ") ||
+		trimmed.startsWith("Resolving deltas:")
+	);
+}
+
+function isPassingTestLine(trimmed) {
+	return (
+		(trimmed.startsWith("test ") && trimmed.endsWith("... ok")) ||
+		trimmed.startsWith("PASS ") ||
+		trimmed.startsWith("PASSED ") ||
+		trimmed.endsWith(" PASSED") ||
+		(trimmed.includes(" PASSED [") && trimmed.endsWith("%]")) ||
+		trimmed.startsWith("--- PASS") ||
+		(trimmed.startsWith("ok  ") && trimmed.includes("\t")) ||
+		trimmed.startsWith("✓ ") ||
+		trimmed.startsWith("✔ ") ||
+		/^ok\s+\d+\s+-/.test(trimmed)
+	);
+}
+
+/**
+ * Classify a log line into error / warning / none plus whether it is foldable build/test chatter.
+ */
+export function classifyLogLine(line) {
+	const trimmed = typeof line === "string" ? line.trim() : "";
+	if (!trimmed) return { level: "none", isChatterOrPass: false };
+	if (isHardErrorLine(trimmed)) return { level: "error", isChatterOrPass: false };
+	if (isWarningLine(trimmed)) return { level: "warning", isChatterOrPass: false };
+	if (isPassingTestLine(trimmed) || isBuildChatterLine(trimmed)) {
+		return { level: "none", isChatterOrPass: true };
+	}
+	return { level: "none", isChatterOrPass: false };
+}
 
 const HTML_ENTITIES = {
 	amp: "&",
@@ -122,17 +237,95 @@ function resolveSafeHref(href, baseUrl) {
 	}
 }
 
+function collapseSingleLine(str) {
+	return decodeHtmlEntities(String(str || "").replace(/<[^>]+>/g, " "))
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/**
+ * Extract structured headline, articleBody, and description from `<script type="application/ld+json">`
+ * blocks (bounded depth <= 64) and standard `<meta>` tags as fallback for thin/JS-rendered HTML.
+ */
+function extractStructuredHtmlMeta(html) {
+	let headline = "";
+	let articleBody = "";
+	let description = "";
+
+	const ldRx = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+	let match;
+	let blocks = 0;
+	while ((match = ldRx.exec(html)) !== null && blocks < 10) {
+		blocks++;
+		const raw = match[1]?.trim();
+		if (!raw || raw.length > 256 * 1024) continue;
+		let parsed;
+		try {
+			parsed = JSON.parse(raw);
+		} catch {
+			continue;
+		}
+		const stack = [{ val: parsed, depth: 0 }];
+		let visited = 0;
+		while (stack.length > 0 && visited < 2000) {
+			const { val, depth } = stack.pop();
+			visited++;
+			if (!val || typeof val !== "object" || depth > 64) continue;
+			if (Array.isArray(val)) {
+				for (let i = val.length - 1; i >= 0; i--) {
+					if (val[i] && typeof val[i] === "object") {
+						stack.push({ val: val[i], depth: depth + 1 });
+					}
+				}
+				continue;
+			}
+			if (!headline) {
+				const h = typeof val.headline === "string" ? val.headline : typeof val.name === "string" ? val.name : "";
+				const clean = collapseSingleLine(h);
+				if (clean) headline = clean;
+			}
+			if (typeof val.articleBody === "string") {
+				const clean = decodeHtmlEntities(val.articleBody).replace(/\r\n/g, "\n").trim();
+				if (clean.length > articleBody.length) articleBody = clean;
+			}
+			if (!description && typeof val.description === "string") {
+				const clean = collapseSingleLine(val.description);
+				if (clean) description = clean;
+			}
+			for (const child of Object.values(val)) {
+				if (child && typeof child === "object") {
+					stack.push({ val: child, depth: depth + 1 });
+				}
+			}
+		}
+	}
+
+	if (!headline) {
+		const ogTitle =
+			html.match(/<meta\b[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i) ||
+			html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:title["']/i);
+		if (ogTitle) headline = collapseSingleLine(ogTitle[1]);
+	}
+	if (!description) {
+		const metaDesc =
+			html.match(/<meta\b[^>]*(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']+)["']/i) ||
+			html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*(?:name|property)=["'](?:description|og:description)["']/i);
+		if (metaDesc) description = collapseSingleLine(metaDesc[1]);
+	}
+
+	return { headline, articleBody, description };
+}
+
 /**
  * Convert HTML into compact, line-addressable Markdown while stripping scripts, styles,
- * navbars, footers, SVGs, and boilerplate chrome.
+ * navbars, footers, SVGs, and boilerplate chrome, with JSON-LD/meta fallback for JS-heavy pages.
  */
 export function htmlToMarkdown(html, baseUrl = "") {
 	if (typeof html !== "string" || !html.trim()) return { title: "", markdown: "" };
 
+	const structured = extractStructuredHtmlMeta(html);
 	const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-	const title = titleMatch
-		? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
-		: "";
+	const title = titleMatch ? collapseSingleLine(titleMatch[1]) : structured.headline;
 
 	// Drop head and noisy non-content elements
 	let body = html
@@ -225,6 +418,22 @@ export function htmlToMarkdown(html, baseUrl = "") {
 	// Restore fenced code blocks
 	text = text.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] ?? "");
 
+	// Fallback to JSON-LD / meta content when stripped HTML body is thin (typical for JS-rendered pages)
+	if (text.length < 240 && (structured.articleBody || structured.description)) {
+		const fallbackParts = [];
+		const heading = structured.headline || title;
+		if (heading) fallbackParts.push(`# ${heading}`);
+		if (structured.description && (!structured.articleBody || !structured.articleBody.startsWith(structured.description.slice(0, 60)))) {
+			fallbackParts.push(structured.description);
+		}
+		if (structured.articleBody) fallbackParts.push(structured.articleBody);
+		if (text && !fallbackParts.some((p) => p.includes(text))) fallbackParts.push(text);
+		const candidate = fallbackParts.join("\n\n").trim();
+		if (candidate.length > text.length) {
+			text = candidate;
+		}
+	}
+
 	if (title && !text.startsWith(`# ${title}`)) {
 		const firstLine = text.split("\n", 1)[0] || "";
 		if (!firstLine.startsWith("# ")) {
@@ -279,7 +488,9 @@ export function detectKind(text, hint = "") {
 				(l) =>
 					/^\s*(?:\[?\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2}|\[(?:INFO|WARN|ERROR|DEBUG|TRACE|PASS|FAIL|OK)\]|\b(?:INFO|WARN|ERROR|DEBUG|GET|POST|PUT|DELETE|PASS|FAIL)\b)/i.test(
 						l,
-					) || ERROR_LINE_RX.test(l),
+					) ||
+					classifyLogLine(l).level !== "none" ||
+					classifyLogLine(l).isChatterOrPass,
 			).length;
 		if (logLike >= 3) return "log";
 	}
@@ -297,8 +508,9 @@ function normalizeLogTemplate(line) {
 }
 
 /**
- * Compact noisy logs/command output: strip ANSI/progress, collapse duplicate & repeated
- * template lines, and preserve 100% of error/diagnostic lines inside maxChars.
+ * Compact noisy logs/command output: strip ANSI/progress, fold passing test and build chatter,
+ * collapse duplicate & repeated template lines, and prioritize hard error blocks (with context)
+ * over warnings inside `maxChars`.
  */
 export function compactLog(input, { maxChars = 4500 } = {}) {
 	const cleaned = stripAnsiAndProgress(input);
@@ -322,30 +534,68 @@ export function compactLog(input, { maxChars = 4500 } = {}) {
 		i += run;
 	}
 
-	// Pass 2: collapse high-frequency repetitive template lines (never collapsing errors)
-	const tplCounts = new Map();
-	const tplKept = new Map();
+	// Pass 1.5: fold multi-line passing test & build chatter runs (keeps failures & single lines intact)
+	const dedupedClasses = deduped.map((line) => classifyLogLine(line));
+	let totalChatter = 0;
+	for (const cls of dedupedClasses) {
+		if (cls.isChatterOrPass) totalChatter++;
+	}
+
+	const afterChatter = [];
+	if (totalChatter >= 3) {
+		for (let i = 0; i < deduped.length; ) {
+			if (!dedupedClasses[i].isChatterOrPass) {
+				afterChatter.push(deduped[i]);
+				i++;
+				continue;
+			}
+			let j = i;
+			let count = 0;
+			while (j < deduped.length) {
+				if (dedupedClasses[j].isChatterOrPass) {
+					count++;
+					j++;
+				} else if (deduped[j].trim() === "" && j + 1 < deduped.length && dedupedClasses[j + 1].isChatterOrPass) {
+					j++;
+				} else {
+					break;
+				}
+			}
+			if (count >= 2) {
+				afterChatter.push(`  ... [×${count} passing test / build lines folded: ${deduped[i].trim().slice(0, 72)}]`);
+			} else {
+				afterChatter.push(deduped[i]);
+			}
+			i = j;
+		}
+	} else {
+		afterChatter.push(...deduped);
+	}
+
+	// Pass 2: collapse high-frequency repetitive template lines (never collapsing hard errors + context)
+	const classes = afterChatter.map((line) => classifyLogLine(line));
 	const errorIndices = new Set();
-	for (let i = 0; i < deduped.length; i++) {
-		if (ERROR_LINE_RX.test(deduped[i])) {
+	for (let i = 0; i < afterChatter.length; i++) {
+		if (classes[i].level === "error") {
 			errorIndices.add(i);
-			for (let j = i + 1; j < Math.min(deduped.length, i + 4); j++) {
-				if (STACK_CONT_RX.test(deduped[j])) errorIndices.add(j);
+			for (let j = i + 1; j < Math.min(afterChatter.length, i + 5); j++) {
+				if (STACK_CONT_RX.test(afterChatter[j])) errorIndices.add(j);
 				else break;
 			}
 		}
 	}
 
-	for (let i = 0; i < deduped.length; i++) {
-		if (errorIndices.has(i) || deduped[i].trim() === "") continue;
-		const tpl = normalizeLogTemplate(deduped[i]);
+	const tplCounts = new Map();
+	const tplKept = new Map();
+	for (let i = 0; i < afterChatter.length; i++) {
+		if (errorIndices.has(i) || afterChatter[i].trim() === "") continue;
+		const tpl = normalizeLogTemplate(afterChatter[i]);
 		tplCounts.set(tpl, (tplCounts.get(tpl) || 0) + 1);
 	}
 
 	const compacted = [];
-	const suppressedTotals = new Map();
-	for (let i = 0; i < deduped.length; i++) {
-		const line = deduped[i];
+	for (let i = 0; i < afterChatter.length; i++) {
+		const line = afterChatter[i];
 		if (errorIndices.has(i) || line.trim() === "") {
 			compacted.push(line);
 			continue;
@@ -361,7 +611,6 @@ export function compactLog(input, { maxChars = 4500 } = {}) {
 				const omitted = total - 3;
 				if (omitted > 0) {
 					compacted.push(`  ... [×${omitted} similar lines omitted: ${line.slice(0, 80)}]`);
-					suppressedTotals.set(tpl, omitted);
 				}
 			} else if (seen === total) {
 				compacted.push(line);
@@ -374,10 +623,10 @@ export function compactLog(input, { maxChars = 4500 } = {}) {
 	const joined = compacted.join("\n");
 	if (joined.length <= maxChars) return joined;
 
-	// Pass 3: structured head + 100% error diagnostics + summary tail under maxChars
-	const headBudget = Math.max(120, Math.floor(maxChars * 0.2));
-	const errBudget = Math.max(200, Math.floor(maxChars * 0.48));
-	const tailBudget = Math.max(120, Math.floor(maxChars * 0.24));
+	// Pass 3: structured head + prioritized hard error blocks (with pre/post context) + leftover warnings + tail
+	const headBudget = Math.max(120, Math.floor(maxChars * 0.18));
+	const diagBudget = Math.max(220, Math.floor(maxChars * 0.52));
+	const tailBudget = Math.max(120, Math.floor(maxChars * 0.22));
 
 	const headLines = [];
 	let headLen = 0;
@@ -397,21 +646,73 @@ export function compactLog(input, { maxChars = 4500 } = {}) {
 	}
 	const tailStartIdx = compacted.length - tailLines.length;
 
+	// Build merged hard-error diagnostic blocks (1 line pre-context + error + up to 5 continuation lines)
+	const midClasses = compacted.map((l) => classifyLogLine(l));
+	const rawErrRanges = [];
+	const midWarnIndices = [];
+	for (let i = headLines.length; i < tailStartIdx; i++) {
+		if (midClasses[i].level === "error") {
+			let start = i;
+			if (
+				i > headLines.length &&
+				compacted[i - 1].trim() !== "" &&
+				!isPassingTestLine(compacted[i - 1].trim()) &&
+				midClasses[i - 1].level === "none"
+			) {
+				start = i - 1;
+			}
+			let end = i;
+			for (let j = i + 1; j < Math.min(tailStartIdx, i + 6); j++) {
+				if (STACK_CONT_RX.test(compacted[j])) end = j;
+				else break;
+			}
+			if (rawErrRanges.length > 0 && start <= rawErrRanges[rawErrRanges.length - 1][1] + 1) {
+				rawErrRanges[rawErrRanges.length - 1][1] = Math.max(rawErrRanges[rawErrRanges.length - 1][1], end);
+			} else {
+				rawErrRanges.push([start, end]);
+			}
+			i = end;
+		} else if (midClasses[i].level === "warning") {
+			midWarnIndices.push(i);
+		}
+	}
+
 	const midErrors = [];
 	const seenErr = new Set();
-	let errLen = 0;
-	let totalMidErrors = 0;
-	for (let i = headLines.length; i < tailStartIdx; i++) {
-		const l = compacted[i];
-		if (ERROR_LINE_RX.test(l) || (i > 0 && ERROR_LINE_RX.test(compacted[i - 1]) && STACK_CONT_RX.test(l))) {
-			totalMidErrors++;
-			const key = l.trim();
-			if (seenErr.has(key)) continue;
-			seenErr.add(key);
-			if (errLen + l.length + 1 <= errBudget) {
-				midErrors.push(`L${i + 1}: ${l}`);
-				errLen += l.length + 8;
-			}
+	let diagLen = 0;
+	let totalMidErrorBlocks = rawErrRanges.length;
+	let shownErrorBlocks = 0;
+	for (const [s, e] of rawErrRanges) {
+		const blockLines = [];
+		for (let k = s; k <= e; k++) {
+			const trimmed = compacted[k].trim();
+			if (trimmed && midClasses[k].level === "error" && seenErr.has(trimmed)) continue;
+			if (trimmed && midClasses[k].level === "error") seenErr.add(trimmed);
+			blockLines.push(`L${k + 1}: ${compacted[k]}`);
+		}
+		if (blockLines.length === 0) continue;
+		const blockStr = blockLines.join("\n");
+		if (diagLen + blockStr.length + 2 > diagBudget && midErrors.length > 0) break;
+		midErrors.push(blockStr);
+		diagLen += blockStr.length + 2;
+		shownErrorBlocks++;
+	}
+
+	// Only allocate leftover diagnostic budget to warnings after all hard errors have been placed
+	const midWarnings = [];
+	const seenWarn = new Set();
+	const remainingWarnBudget = diagBudget - diagLen - 40;
+	let warnLen = 0;
+	if (shownErrorBlocks === totalMidErrorBlocks && remainingWarnBudget >= 100 && midWarnIndices.length > 0) {
+		for (const idx of midWarnIndices) {
+			const line = compacted[idx];
+			const key = line.trim();
+			if (!key || seenWarn.has(key)) continue;
+			seenWarn.add(key);
+			const formatted = `L${idx + 1}: ${line}`;
+			if (warnLen + formatted.length + 1 > remainingWarnBudget) break;
+			midWarnings.push(formatted);
+			warnLen += formatted.length + 1;
 		}
 	}
 
@@ -419,9 +720,15 @@ export function compactLog(input, { maxChars = 4500 } = {}) {
 	if (headLines.length > 0) parts.push(headLines.join("\n"));
 	if (midErrors.length > 0) {
 		parts.push(
-			`--- errors/diagnostics (${midErrors.length}/${totalMidErrors} shown) ---\n${midErrors.join("\n")}`,
+			`--- errors/diagnostics (${shownErrorBlocks}/${totalMidErrorBlocks} blocks shown) ---\n${midErrors.join("\n")}`,
 		);
-	} else {
+	}
+	if (midWarnings.length > 0) {
+		parts.push(
+			`--- warnings (${midWarnings.length}/${midWarnIndices.length} shown) ---\n${midWarnings.join("\n")}`,
+		);
+	}
+	if (midErrors.length === 0 && midWarnings.length === 0) {
 		const omittedLines = Math.max(0, tailStartIdx - headLines.length);
 		parts.push(`... [${omittedLines} middle lines omitted] ...`);
 	}
@@ -621,8 +928,13 @@ function parseLineRange(spec, totalLines) {
 	return [start, end];
 }
 
+function isBoilerplateHeading(text) {
+	return BOILERPLATE_HEADING_RX.test(String(text || "").trim());
+}
+
 function extractHeadings(lines) {
 	const headings = [];
+	const stack = [];
 	let inFence = false;
 	for (let i = 0; i < lines.length; i++) {
 		const l = lines[i];
@@ -633,10 +945,53 @@ function extractHeadings(lines) {
 		if (inFence) continue;
 		const m = l.match(/^(#{1,6})\s+(.+)$/);
 		if (m) {
-			headings.push({ line: i + 1, level: m[1].length, text: m[2].trim() });
+			const level = m[1].length;
+			const text = m[2].trim();
+			while (stack.length > 0 && stack[stack.length - 1].level >= level) {
+				stack.pop();
+			}
+			stack.push({ level, text });
+			let breadcrumb = stack.map((s) => s.text).join(" > ");
+			if (breadcrumb.length > 100) breadcrumb = `${breadcrumb.slice(0, 97)}...`;
+			headings.push({
+				line: i + 1,
+				level,
+				text,
+				breadcrumb,
+				boilerplate: isBoilerplateHeading(text),
+			});
 		}
 	}
 	return headings;
+}
+
+function findBreadcrumbForLine(headings, line1Based) {
+	if (!headings || headings.length === 0) return "";
+	let lo = 0;
+	let hi = headings.length - 1;
+	let best = -1;
+	while (lo <= hi) {
+		const mid = (lo + hi) >> 1;
+		if (headings[mid].line <= line1Based) {
+			best = mid;
+			lo = mid + 1;
+		} else {
+			hi = mid - 1;
+		}
+	}
+	return best >= 0 ? headings[best].breadcrumb : "";
+}
+
+function splitQueryTerms(query) {
+	const raw = String(query || "");
+	const expanded = raw
+		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+		.replace(/_/g, " ");
+	const tokens = `${raw} ${expanded}`
+		.toLowerCase()
+		.split(/[^a-z0-9_\u0400-\u04ff]+/i)
+		.filter((t) => t.length >= 2);
+	return Array.from(new Set(tokens));
 }
 
 /**
@@ -721,10 +1076,19 @@ export function digestDocument(text, { maxChars = 4500, query, section, find, li
 				ranges.push([s, e]);
 			}
 		}
+		const headings = extractHeadings(allLines);
 		const out = [`Matches for "${pattern}": ${hitIndices.length} line(s) across ${ranges.length} block(s)`];
 		let len = out[0].length;
 		for (const [s, e] of ranges) {
-			const block = [`-- L${s + 1}-L${e + 1} --`];
+			let firstHit = s;
+			for (let k = s; k <= e; k++) {
+				if (rx.test(allLines[k])) {
+					firstHit = k;
+					break;
+				}
+			}
+			const bc = findBreadcrumbForLine(headings, firstHit + 1);
+			const block = [bc ? `-- L${s + 1}-L${e + 1} (${bc}) --` : `-- L${s + 1}-L${e + 1} --`];
 			for (let k = s; k <= e; k++) {
 				const mark = rx.test(allLines[k]) ? ">" : " ";
 				block.push(`${mark}L${k + 1}: ${allLines[k]}`);
@@ -740,32 +1104,39 @@ export function digestDocument(text, { maxChars = 4500, query, section, find, li
 		return safeSlice(out.join("\n"), maxChars);
 	}
 
-	// 4. Semantic-ish BM25 / token-overlap passage query
+	// 4. Semantic-ish BM25 / token-overlap passage query with identifier splitting & breadcrumbs
 	if (query) {
-		const terms = Array.from(
-			new Set(
-				String(query)
-					.toLowerCase()
-					.split(/[^a-z0-9_\u0400-\u04ff]+/i)
-					.filter((t) => t.length >= 2),
-			),
-		);
+		const terms = splitQueryTerms(query);
 		if (terms.length === 0) return digestDocument(cleaned, { maxChars });
+		const headings = extractHeadings(allLines);
 
-		// Group into ~8-line overlapping/paragraph blocks
+		// Group into section-aware <=12-line chunks (breaking cleanly before Markdown headings outside fences)
 		const chunks = [];
 		let curStart = 0;
 		let curLines = [];
+		let inFence = false;
+		const flushChunk = (endIdx) => {
+			const txt = curLines.join("\n").trim();
+			if (txt) {
+				chunks.push({ start: curStart + 1, end: endIdx + 1, text: txt, lower: txt.toLowerCase() });
+			}
+			curLines = [];
+		};
 		for (let i = 0; i < totalLines; i++) {
-			curLines.push(allLines[i]);
-			const isBreak = allLines[i].trim() === "" && curLines.length >= 4;
+			const line = allLines[i];
+			const isFence = /^\s*```/.test(line);
+			const isHeading = !inFence && !isFence && /^#{1,6}\s+\S/.test(line);
+			if (isHeading && curLines.length > 0) {
+				flushChunk(i - 1);
+				curStart = i;
+			}
+			if (curLines.length === 0) curStart = i;
+			curLines.push(line);
+			if (isFence) inFence = !inFence;
+			const isBreak = !inFence && line.trim() === "" && curLines.length >= 4;
 			if (isBreak || curLines.length >= 12 || i === totalLines - 1) {
-				const txt = curLines.join("\n").trim();
-				if (txt) {
-					chunks.push({ start: curStart + 1, end: i + 1, text: txt, lower: txt.toLowerCase() });
-				}
+				flushChunk(i);
 				curStart = i + 1;
-				curLines = [];
 			}
 		}
 
@@ -808,7 +1179,9 @@ export function digestDocument(text, { maxChars = 4500, query, section, find, li
 		const picked = [];
 		let used = 80;
 		for (const ch of scored) {
-			const formatted = `--- L${ch.start}-L${ch.end} ---\n${ch.text}`;
+			const bc = findBreadcrumbForLine(headings, ch.start);
+			const hdr = bc ? `--- L${ch.start}-L${ch.end} (${bc}) ---` : `--- L${ch.start}-L${ch.end} ---`;
+			const formatted = `${hdr}\n${ch.text}`;
 			if (used + formatted.length + 2 > maxChars && picked.length > 0) break;
 			picked.push({ start: ch.start, formatted });
 			used += formatted.length + 2;
@@ -841,15 +1214,19 @@ export function digestDocument(text, { maxChars = 4500, query, section, find, li
 		out.push(`## Overview (L1-L${introLines.length} of L${totalLines})\n${introLines.join("\n")}`);
 	}
 
-	// Heading map (~65% budget); omit inline previews automatically when TOC is large so all sections fit
+	// Heading map (~65% budget); demote boilerplate headings (e.g. Trait Implementations / References)
 	if (headings.length > 0) {
 		const mapBudget = Math.max(400, Math.floor(maxChars * 0.65));
-		const includePreviews = headings.length <= 10 && headings.length * 105 <= mapBudget;
+		const nonBoilerplate = headings.filter((h) => !h.boilerplate);
+		const displayHeadings = nonBoilerplate.length >= 2 ? nonBoilerplate : headings;
+		const skippedBoilerplate = headings.length - displayHeadings.length;
+		const includePreviews = displayHeadings.length <= 10 && displayHeadings.length * 105 <= mapBudget;
 		const mapLines = [];
 		let mapLen = 0;
-		for (let i = 0; i < headings.length; i++) {
-			const h = headings[i];
-			const nextLine = headings[i + 1] ? headings[i + 1].line - 1 : totalLines;
+		for (let i = 0; i < displayHeadings.length; i++) {
+			const h = displayHeadings[i];
+			const origIdx = headings.indexOf(h);
+			const nextLine = headings[origIdx + 1] ? headings[origIdx + 1].line - 1 : totalLines;
 			const span = nextLine - h.line + 1;
 			let preview = "";
 			if (includePreviews) {
@@ -864,11 +1241,14 @@ export function digestDocument(text, { maxChars = 4500, query, section, find, li
 			const indent = h.level > 2 ? "  ".repeat(Math.min(3, h.level - 2)) : "";
 			const entry = `L${h.line} (${span}L): ${indent}${"#".repeat(h.level)} ${h.text}${preview}`;
 			if (mapLen + entry.length + 1 > mapBudget) {
-				mapLines.push(`... (+${headings.length - i} more headings)`);
+				mapLines.push(`... (+${displayHeadings.length - i} more headings)`);
 				break;
 			}
 			mapLines.push(entry);
 			mapLen += entry.length + 1;
+		}
+		if (skippedBoilerplate > 0) {
+			mapLines.push(`... (+${skippedBoilerplate} boilerplate section(s) omitted; still searchable via section/query)`);
 		}
 		out.push(`## Structural Map (${headings.length} sections, L1-L${totalLines})\n${mapLines.join("\n")}`);
 	} else {

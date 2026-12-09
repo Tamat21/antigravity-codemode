@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
+import { classifyLogLine, compactLog, containsKeywordOutsideZeroCount, digestDocument, htmlToMarkdown } from "../src/digest.mjs";
 import { McpBridge } from "../src/mcp-bridge.mjs";
 import { CodeModeRunner } from "../src/sandbox.mjs";
 import { ToolSearchEngine } from "../src/search.mjs";
 import { buildLocalTools } from "../src/tools-local.mjs";
-import { clearWebCacheForTest } from "../src/web.mjs";
+import { clearWebCacheForTest, gcDirectoryFiles, isPrivateOrReservedIp } from "../src/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(__dirname, "..");
@@ -604,6 +605,130 @@ print(json.dumps({
 		assert.ok(webMatches.some((m) => m.name === "fetchDigest"), "Expected fetchDigest in web namespace");
 		const txtMatches = searchEngine.searchTools("compact log error", { namespace: "text", limit: 3 });
 		assert.ok(txtMatches.some((m) => m.name === "compact"), "Expected compact in text namespace");
+	});
+
+	await test("18. v1.4 zero-count guard, passing-test/build-chatter folding, and error-over-warning priority", async () => {
+		assert.equal(containsKeywordOutsideZeroCount("Build succeeded: 0 errors, 0 failed", "error", true), false);
+		assert.equal(containsKeywordOutsideZeroCount("Build succeeded: 0 errors, 0 failed", "failed", false), false);
+		assert.equal(containsKeywordOutsideZeroCount("Errors: 0 | failed=0", "error", true), false);
+		assert.equal(containsKeywordOutsideZeroCount("10 failed, 2 errors", "failed", false), true);
+		assert.equal(classifyLogLine("Summary: 0 errors, 0 warnings, 0 failed").level, "none");
+		assert.equal(classifyLogLine("tests/test_api.py::test_auth PASSED [ 50%]").isChatterOrPass, true);
+		assert.equal(classifyLogLine("Compiling serde v1.0.210").isChatterOrPass, true);
+		assert.equal(classifyLogLine("--- PASS: TestRouter (0.01s)").isChatterOrPass, true);
+
+		const suiteLog = [
+			...Array.from({ length: 20 }, (_, i) => `Compiling crate_${i} v0.1.0`),
+			...Array.from({ length: 25 }, (_, i) => `tests/test_mod.py::test_case_${i} PASSED [ ${Math.min(99, i * 4)}%]`),
+			"FAILED tests/test_mod.py::test_payment - AssertionError: expected 200 got 500",
+			"    at verifyPayment (src/pay.py:42)",
+			"Summary: 25 passed, 1 failed, 0 errors",
+		].join("\n");
+		const folded = compactLog(suiteLog, { maxChars: 1200 });
+		assert.match(folded, /passing test \/ build lines folded/);
+		assert.ok(folded.includes("test_payment"), "Failing test must survive folding");
+		assert.ok(folded.includes("src/pay.py:42"), "Stack context must survive folding");
+
+		// 60 noisy warnings must never crowd out 1 buried hard error block under a tight budget
+		const warnHeavyLog = [
+			"Start build",
+			...Array.from({ length: 60 }, (_, i) => `warning: unused variable x_${i} in src/mod_${i}.rs:${i + 10}`),
+			"Checking target src/core.rs",
+			"error[E0382]: borrow of moved value: `payload`",
+			"    --> src/core.rs:144:18",
+			...Array.from({ length: 40 }, (_, i) => `warning: dead_code helper_${i} in src/util_${i}.rs:${i + 5}`),
+			"Build exited with status 1",
+		].join("\n");
+		const prioritized = compactLog(warnHeavyLog, { maxChars: 900 });
+		assert.ok(prioritized.includes("error[E0382]"), "Hard error must win priority over 100 warnings");
+		assert.ok(prioritized.includes("src/core.rs:144:18"), "Error stack continuation must survive");
+		assert.ok(prioritized.includes("Checking target src/core.rs"), "1-line pre-context must survive");
+	});
+
+	await test("19. v1.4 Markdown breadcrumbs, boilerplate demotion, camelCase query, and JSON-LD HTML fallback", async () => {
+		const doc = [
+			"# Service Guide",
+			"Intro paragraph.",
+			"## Retry Policy",
+			"Overview of retries.",
+			"### Backoff Formula",
+			"Configure backoff_delay with jitter to avoid thundering herds.",
+			"### Connection Pool",
+			...Array.from({ length: 20 }, (_, i) => `Pool detail line ${i + 1} with extra sizing guidance for production.`),
+			"## Trait Implementations",
+			"impl Clone for Retry {}",
+			"## Blanket Implementations",
+			"impl<T> Any for T {}",
+			"## References",
+			"RFC 9110.",
+		].join("\n");
+
+		const map = digestDocument(doc, { maxChars: 950 });
+		assert.ok(map.includes("Backoff Formula"), "Content heading must appear in map");
+		assert.ok(map.includes("boilerplate section(s) omitted"), "Boilerplate headings should be demoted from map");
+		assert.ok(!map.includes("L1: ## Blanket Implementations"));
+
+		const found = digestDocument(doc, { find: "thundering herds", maxChars: 900 });
+		assert.ok(found.includes("Service Guide > Retry Policy > Backoff Formula"), `Expected breadcrumb in find: ${found}`);
+
+		const queried = digestDocument(doc, { query: "backoffDelay thundering", maxChars: 900 });
+		assert.ok(queried.includes("Service Guide > Retry Policy > Backoff Formula"), `Expected breadcrumb in query: ${queried}`);
+		assert.ok(queried.includes("backoff_delay"), "camelCase query should match snake_case identifier");
+
+		const jsRenderedHtml = `<!doctype html><html><head><title>App</title><script type="application/ld+json">${JSON.stringify({
+			"@context": "https://schema.org",
+			"@type": "TechArticle",
+			headline: "Zero-Allocation Parsers in Rust",
+			description: "How to parse logs without heap churn.",
+			articleBody: "Using byte slices and reusable buffers cuts parser allocations by 90% in hot loops. ".repeat(5),
+		})}</script></head><body><div id="root"></div><script>window.__BOOT__=1;</script></body></html>`;
+		const conv = htmlToMarkdown(jsRenderedHtml);
+		assert.ok(conv.markdown.includes("Zero-Allocation Parsers in Rust"), "JSON-LD headline must populate thin SPA HTML");
+		assert.ok(conv.markdown.includes("cuts parser allocations by 90%"), "JSON-LD articleBody must populate thin SPA HTML");
+	});
+
+	await test("20. v1.4 hardened IPv6 SSRF, fail-closed DNS, and directory GC", async () => {
+		assert.equal(isPrivateOrReservedIp("::ffff:7f00:1"), true, "Hex IPv4-mapped loopback must be blocked");
+		assert.equal(isPrivateOrReservedIp("::ffff:a9fe:a9fe"), true, "Hex IPv4-mapped metadata must be blocked");
+		assert.equal(isPrivateOrReservedIp("64:ff9b::127.0.0.1"), true, "NAT64 must be blocked");
+		assert.equal(isPrivateOrReservedIp("2001:0:4136:e378:8000:63bf:3fff:fdd2"), true, "Teredo must be blocked");
+		assert.equal(isPrivateOrReservedIp("2002:7f00:1::1"), true, "6to4 must be blocked");
+		assert.equal(isPrivateOrReservedIp("fec0::1"), true, "Deprecated site-local must be blocked");
+		assert.equal(isPrivateOrReservedIp("198.18.0.1"), true, "Benchmarking range must be blocked");
+		assert.equal(isPrivateOrReservedIp("1.1.1.1"), false, "Public IPv4 must be allowed");
+		assert.equal(isPrivateOrReservedIp("2606:4700:4700::1111"), false, "Public IPv6 must be allowed");
+
+		const ssrfRes = await runner.execute({
+			code: `
+				let blockedHexMeta = false;
+				try { await fetchDigest("http://[::ffff:a9fe:a9fe]/latest/meta-data/"); } catch (e) { blockedHexMeta = /metadata/i.test(String(e)); }
+				let dnsFailClosed = false;
+				try { await fetchDigest("https://nonexistent.codemode-test.invalid/"); } catch (e) { dnsFailClosed = /DNS resolution failed/i.test(String(e)); }
+				return { blockedHexMeta, dnsFailClosed };
+			`,
+		});
+		assert.equal(ssrfRes.isError, false, ssrfRes.text);
+		const d = JSON.parse(ssrfRes.text.slice(ssrfRes.text.indexOf("{")));
+		assert.equal(d.blockedHexMeta, true, "Hex IPv4-mapped metadata IP must be blocked");
+		assert.equal(d.dnsFailClosed, true, "DNS failures must fail closed");
+
+		const gcDir = path.join(tmpRoot, "gc-test");
+		await fsp.mkdir(gcDir, { recursive: true });
+		await fsp.writeFile(path.join(gcDir, "old.txt"), "A".repeat(200), "utf8");
+		await fsp.writeFile(path.join(gcDir, "mid.txt"), "B".repeat(200), "utf8");
+		await fsp.writeFile(path.join(gcDir, "keep.txt"), "C".repeat(200), "utf8");
+		const oldTime = new Date(Date.now() - 48 * 3600 * 1000);
+		await fsp.utimes(path.join(gcDir, "old.txt"), oldTime, oldTime);
+		const gcStats = await gcDirectoryFiles(gcDir, {
+			nameRx: /\.txt$/,
+			ttlMs: 24 * 3600 * 1000,
+			maxTotalBytes: 250,
+			maxFiles: 2,
+			keepName: "keep.txt",
+		});
+		assert.equal(gcStats.deleted, 2, `Expected 2 evicted files, got ${gcStats.deleted}`);
+		const remaining = await fsp.readdir(gcDir);
+		assert.deepEqual(remaining, ["keep.txt"]);
 	});
 } finally {
 	await bridge.disconnectAll();
