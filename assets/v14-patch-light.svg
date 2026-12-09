@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 358" width="920" height="358" role="img" aria-label="antigravity-codemode v1.4.0 vs v1.3.0 benchmark">
+<rect width="920" height="358" rx="12" fill="#FFFFFF"/>
+<rect x="16" y="16" width="888" height="326" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+
+<!-- Header -->
+<text x="36" y="48" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18.5" font-weight="700" fill="#1F2328">Патч v1.4.0 vs v1.3.0: сжатие логов, веба и защита контекста</text>
+<text x="36" y="70" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#57606A">Прямой замер модулей digest.mjs и web.mjs (7 улучшений из QwinkleTee/fastsh v1.4 · 20/20 тестов)</text>
+
+<!-- Legend (top right) -->
+<rect x="650" y="38" width="10" height="10" rx="2" fill="#8C959F"/>
+<text x="666" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">Сырой</text>
+<rect x="724" y="38" width="10" height="10" rx="2" fill="#0969DA"/>
+<text x="740" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">v1.3.0</text>
+<rect x="798" y="38" width="10" height="10" rx="2" fill="#1A7F37"/>
+<text x="814" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1F2328">v1.4.0</text>
+
+<!-- Left Panel: Size Reduction Bars (lower is better) -->
+<rect x="36" y="88" width="468" height="234" rx="10" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1"/>
+<text x="54" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">Объём вывода в контекст (меньше лучше)</text>
+
+<!-- Row 1: pytest + cargo build (7310 -> 1278 -> 465; max bar = 270px) -->
+<text x="54" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1F2328">Лог pytest + cargo (160 pass + 1 fail)</text>
+<text x="486" y="142" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#1A7F37">−63.6% vs v1.3</text>
+<text x="54" y="160" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#57606A">raw</text>
+<rect x="92" y="150" width="270" height="9" rx="3" fill="#8C959F" opacity="0.65"/>
+<text x="486" y="159" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#57606A">7 310 B</text>
+<text x="54" y="175" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0969DA">v1.3</text>
+<rect x="92" y="165" width="47" height="9" rx="3" fill="#0969DA"/>
+<text x="486" y="174" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0969DA">1 278 B (5.7×)</text>
+<text x="54" y="190" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">v1.4</text>
+<rect x="92" y="180" width="17" height="9" rx="3" fill="#1A7F37"/>
+<text x="486" y="189" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">465 B (15.7×)</text>
+
+<line x1="54" y1="205" x2="486" y2="205" stroke="#E5E9EE" stroke-width="1"/>
+
+<!-- Row 2: Clean build log with "0 errors, 0 failed" (1244 -> 1244 -> 124; max bar = 270px) -->
+<text x="54" y="228" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1F2328">Чистая сборка (50 Compiling + 0 errors)</text>
+<text x="486" y="228" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#1A7F37">−90.0% vs v1.3</text>
+<text x="54" y="246" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#57606A">raw</text>
+<rect x="92" y="236" width="270" height="9" rx="3" fill="#8C959F" opacity="0.65"/>
+<text x="486" y="245" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#57606A">1 244 B</text>
+<text x="54" y="261" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0969DA">v1.3</text>
+<rect x="92" y="251" width="270" height="9" rx="3" fill="#0969DA"/>
+<text x="486" y="260" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0969DA">1 244 B (1.0×)</text>
+<text x="54" y="276" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">v1.4</text>
+<rect x="92" y="266" width="27" height="9" rx="3" fill="#1A7F37"/>
+<text x="486" y="275" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">124 B (10.0×)</text>
+
+<text x="54" y="306" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#57606A">100% падений и стеков сохранены · нулевые счётчики не дают ложных ошибок</text>
+
+<!-- Right Panel: Extraction, Quality & Security Upgrades -->
+<rect x="520" y="88" width="364" height="234" rx="10" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1"/>
+<text x="538" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">Веб-извлечение, recall и безопасность</text>
+
+<!-- SPA JSON-LD recovery bar (higher is better; bar x=576..704 max 128px) -->
+<text x="538" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1F2328">SPA-страница с JSON-LD (извлечено текста)</text>
+<text x="538" y="160" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0969DA">v1.3</text>
+<rect x="576" y="150" width="4" height="9" rx="2" fill="#0969DA"/>
+<text x="866" y="159" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#57606A">18 B (пусто → браузер)</text>
+<text x="538" y="176" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">v1.4</text>
+<rect x="576" y="166" width="128" height="9" rx="3" fill="#1A7F37"/>
+<text x="866" y="175" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1A7F37">2 104 B (100% статьи)</text>
+
+<line x1="538" y1="194" x2="866" y2="194" stroke="#E5E9EE" stroke-width="1"/>
+
+<!-- Structured upgrade list -->
+<text x="538" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">Rust std::String (667 KB)</text>
+<text x="866" y="218" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#1A7F37">176.3× · H1&gt;H2 крошки</text>
+
+<text x="538" y="242" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">120 warnings + 1 error</text>
+<text x="866" y="242" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1F2328">Ошибка + стек всегда выше</text>
+
+<text x="538" y="266" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">SSRF и DNS</text>
+<text x="866" y="266" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#0969DA">IPv6 NAT64/Teredo + fail-closed</text>
+
+<text x="538" y="290" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">Кэш и temp-файлы</text>
+<text x="866" y="290" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1F2328">tmp+rename · GC 24 ч / 64 МБ</text>
+
+<text x="538" y="310" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#57606A">Экономия на SPA-кейсе: −15–40K токенов (без запуска браузера)</text>
+</svg>

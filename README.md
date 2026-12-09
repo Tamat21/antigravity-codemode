@@ -45,6 +45,12 @@
 
 ### Живой эффект дистиллятора (`v1.3.0`) и прирост в `v1.4.0`
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/v14-patch-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/v14-patch-light.svg">
+  <img alt="Сравнение патча antigravity-codemode v1.4.0 против v1.3.0 по сжатию логов и веба" src="./assets/v14-patch-dark.svg" width="100%">
+</picture>
+
 За первые **2.5 дня работы `v1.3.0`** (7–9 дек, `10` кодовых сессий) авто-дистиллятор `smart-distilled` сработал **85 раз** (плюс `11` вызовов `fetchDigest`), отсек от контекста **1.62 млн символов (`~406K` прямых токенов + `~8.6M` повторных чтений кэша, медиана `6.0×`, до `84.9×`, `~$3.4` за 2.5 дня ≈ `~$41/мес`)**.
 
 В **`v1.4.0`** перенесены 7 улучшений из `QwinkleTee/fastsh v1.4` — сравнение лоб-в-лоб с `v1.3.0`:
@@ -75,7 +81,9 @@ antigravity-codemode/
 ├── CHANGELOG.md                # История версий
 ├── assets/
 │   ├── savings-dark.svg        # График экономии для тёмной темы GitHub
-│   └── savings-light.svg       # График экономии для светлой темы GitHub
+│   ├── savings-light.svg       # График экономии для светлой темы GitHub
+│   ├── v14-patch-dark.svg      # График сравнения патча v1.4.0 vs v1.3.0 (тёмная тема)
+│   └── v14-patch-light.svg     # График сравнения патча v1.4.0 vs v1.3.0 (светлая тема)
 ├── rules/
 │   └── AGENTS.md               # Правила маршрутизации и шпаргалка для агента
 ├── skills/

@@ -33,6 +33,12 @@ Measured across **86 production Antigravity sessions over 17 days** (`2026-11-22
 
 ### Live Distiller Impact (`v1.3.0`) & `v1.4.0` Improvements
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/v14-patch-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/v14-patch-light.svg">
+  <img alt="antigravity-codemode v1.4.0 vs v1.3.0 log and web distillation benchmark chart" src="./assets/v14-patch-dark.svg" width="100%">
+</picture>
+
 During the first **2.5 days of `v1.3.0`** (Dec 7–9, `10` coding sessions), automatic `smart-distilled` overflow compression fired **85 times** (plus `11` `fetchDigest` calls), keeping **1.62M chars (`~406K` direct tokens + `~8.6M` avoided downstream cache reads, `6.0×` median, up to `84.9×`, `~$3.4` in 2.5 days ≈ `~$41/mo`)** out of context.
 
 **`v1.4.0`** ports 7 upgrades from [QwinkleTee/fastsh](https://github.com/QwinkleTee/fastsh) `v1.4` (MIT) — head-to-head vs `v1.3.0`:
