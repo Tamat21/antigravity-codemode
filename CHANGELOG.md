@@ -11,8 +11,8 @@
 ### Improved (Higher Inline Budgets, Fewer Follow-Up Spill Turns)
 - Raised `DEFAULT_MAX_OUTPUT_CHARS` from `5,000` → **`9,200`** with a **`9,600`-byte UTF-8 host-safe ceiling** in default mode so ASCII and Cyrillic outputs return maximally inline without tripping Antigravity's `10 KB` host middle-truncation cliff.
 - Raised `MAX_OUTPUT_CHARS_CAP` from `24,000` → **`32,000`** and removed hard `maximum` constraints on `maxOutputChars` / `timeoutMs` from the JSON Schema (clamping silently in code instead of wasting turns on schema validation errors).
-- Raised default `maxChars` in `digest.mjs` (`4,500` → `8,000`) and `search_tools` (`4,500` → `8,500`).
-- Added Tests 21–24 in `test/verify.mjs` (`24/24` tests pass).
+- Raised default `maxChars` in `digest.mjs` (`4,500` → `8,000`) and `search_tools` (`4,500` → `8,500`), bumped default `search_tools` `limit` (`6` → `10`), and enforced a hard `9,400`-byte UTF-8 ceiling on `formatSearchReport()` so `detail: "summary"` and `detail: "full"` never trip Antigravity's `10 KB` host truncation cliff.
+- Added Tests 21–25 in `test/verify.mjs` (`25/25` tests pass).
 
 ## [1.4.0] - 2026-12-09
 

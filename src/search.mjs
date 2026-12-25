@@ -167,14 +167,14 @@ export class ToolSearchEngine {
 		}
 	}
 
-	searchTools(query = "", { limit = 6, namespace } = {}) {
+	searchTools(query = "", { limit = 10, namespace } = {}) {
 		let catalog = this.#buildCatalog();
 		if (namespace && typeof namespace === "string") {
 			const nsLower = namespace.toLowerCase();
 			catalog = catalog.filter((e) => e.namespace.toLowerCase() === nsLower);
 		}
 
-		const cap = Math.max(1, Math.min(Number(limit) || 6, 100));
+		const cap = Math.max(1, Math.min(Number(limit) || 10, 100));
 		const qTokens = tokenize(query);
 		if (qTokens.length === 0) {
 			return catalog.slice(0, cap).map((e) => ({
@@ -287,7 +287,7 @@ export class ToolSearchEngine {
 		};
 	}
 
-	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6, maxChars = 8500 } = {}) {
+	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 10, maxChars = 8500, maxBytes = 9400 } = {}) {
 		const matches = this.searchTools(query, { limit, namespace });
 		const servers = this.mcpBridge.listServers();
 
@@ -297,6 +297,9 @@ export class ToolSearchEngine {
 		}
 
 		const budget = Math.max(800, Number(maxChars) || 8500);
+		const byteCap = Math.max(900, Number(maxBytes) || 9400);
+		const footerReserve = 160;
+		const bodyByteLimit = Math.max(400, byteCap - footerReserve);
 		const trimDesc = (s, cap = 200) => {
 			if (!s || s.length <= cap) return s || "";
 			return `${s.slice(0, cap - 1).trimEnd()}…`;
@@ -307,14 +310,28 @@ export class ToolSearchEngine {
 			"",
 		];
 		let usedChars = lines.join("\n").length;
+		let usedBytes = Buffer.byteLength(lines.join("\n"), "utf8");
 		let foldedCount = 0;
+		let omittedCount = 0;
+
+		const appendSummaryLine = (summaryLine, respectCharBudget) => {
+			const addChars = summaryLine.length + 1;
+			const addBytes = Buffer.byteLength(summaryLine, "utf8") + 1;
+			if (usedBytes + addBytes > bodyByteLimit || (respectCharBudget && usedChars + addChars > budget && usedChars > 400)) {
+				omittedCount += 1;
+				return false;
+			}
+			lines.push(summaryLine);
+			usedChars += addChars;
+			usedBytes += addBytes;
+			return true;
+		};
 
 		for (const item of matches) {
 			const info = this.describeTool(item.name);
 			const summaryLine = `- ${item.name} [${item.namespace}${item.connected ? "" : ", lazy"}] — ${trimDesc(item.description, 160)}`;
 			if (detail === "summary") {
-				lines.push(summaryLine);
-				usedChars += summaryLine.length + 1;
+				appendSummaryLine(summaryLine, true);
 				continue;
 			}
 
@@ -329,24 +346,41 @@ export class ToolSearchEngine {
 				block.push(`Call via: \`${info.callExample}\``);
 			}
 			if (detail === "full" && info?.inputSchema) {
-				block.push(`Schema: ${JSON.stringify(info.inputSchema)}`);
+				const rawSchema = JSON.stringify(info.inputSchema);
+				const maxSchemaChars = Math.min(2200, Math.max(300, bodyByteLimit - usedBytes - 200));
+				block.push(
+					rawSchema.length > maxSchemaChars
+						? `Schema: ${rawSchema.slice(0, maxSchemaChars - 1)}…`
+						: `Schema: ${rawSchema}`,
+				);
 			}
 			block.push("");
 
 			const blockText = block.join("\n");
-			if (usedChars + blockText.length > budget && usedChars > 400) {
-				foldedCount += 1;
-				lines.push(summaryLine);
-				usedChars += summaryLine.length + 1;
+			const blockBytes = Buffer.byteLength(blockText, "utf8") + 1;
+			const overCharBudget = usedChars + blockText.length > budget && usedChars > 400;
+			const overByteBudget = usedBytes + blockBytes > bodyByteLimit;
+			if (overCharBudget || overByteBudget) {
+				if (appendSummaryLine(summaryLine, false)) {
+					foldedCount += 1;
+				}
 				continue;
 			}
 			lines.push(...block);
 			usedChars += blockText.length + 1;
+			usedBytes += blockBytes;
 		}
 
-		if (foldedCount > 0) {
+		if (foldedCount > 0 || omittedCount > 0) {
 			lines.push("");
-			lines.push(`[${foldedCount} additional match(es) folded to summary under ${budget}-char budget; call describeTool(name) or narrow query/limit for full signatures]`);
+			const notes = [];
+			if (foldedCount > 0) {
+				notes.push(`${foldedCount} additional match(es) folded to summary under ${budget}-char budget`);
+			}
+			if (omittedCount > 0) {
+				notes.push(`${omittedCount} match(es) omitted under ${byteCap}-byte host-safe cap`);
+			}
+			lines.push(`[${notes.join("; ")}; call describeTool(name) or narrow query/limit for full signatures]`);
 		}
 
 		return lines.join("\n").trim();

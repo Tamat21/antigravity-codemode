@@ -840,6 +840,40 @@ return { count: tools.length }; // trailing comment without newline`,
 		assert.equal(clamped.isError, false, clamped.text);
 		assert.doesNotMatch(clamped.text, /full output saved to/, "28,000 chars should fit under raised 32,000 cap");
 	});
+
+	await test("25. v1.4.1 search_tools defaults to limit=10 and enforces 9.4KB host-safe byte cap across all detail modes", async () => {
+		// Create a fat-schema cache fixture with 35 tools to stress summary / signatures / full modes
+		const stressDir = path.join(mockCacheRoot, "stress");
+		await fsp.mkdir(stressDir, { recursive: true });
+		for (let i = 0; i < 35; i++) {
+			await fsp.writeFile(
+				path.join(stressDir, `op_${String(i).padStart(2, "0")}.json`),
+				JSON.stringify({
+					name: `op_${String(i).padStart(2, "0")}`,
+					description: `Кириллица и подробное описание инструмента номер ${i} `.repeat(5),
+					inputSchema: {
+						type: "object",
+						properties: Object.fromEntries(
+							Array.from({ length: 18 }, (_, p) => [`param_${p}`, { type: "string", description: "Long parameter description ".repeat(4) }]),
+						),
+					},
+				}),
+				"utf8",
+			);
+		}
+		const future = new Date(Date.now() + 4000);
+		await fsp.utimes(mockCacheRoot, future, future);
+
+		const defaultMatches = searchEngine.searchTools("", { namespace: "stress" });
+		assert.equal(defaultMatches.length, 10, `Expected default searchTools limit=10, got ${defaultMatches.length}`);
+
+		for (const detail of ["summary", "signatures", "full"]) {
+			const report = searchEngine.formatSearchReport({ query: "", namespace: "stress", detail, limit: 35 });
+			const bytes = Buffer.byteLength(report, "utf8");
+			assert.ok(bytes <= 9_400, `formatSearchReport(detail=${detail}) exceeded 9,400B host-safe cap: ${bytes}B`);
+			assert.ok(report.includes("Matched 35 tool(s)"), `Expected header in detail=${detail}`);
+		}
+	});
 } finally {
 	await bridge.disconnectAll();
 	await fsp.rm(tmpRoot, { recursive: true, force: true });
