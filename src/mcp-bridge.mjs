@@ -80,6 +80,8 @@ function extractMcpToolResult(result) {
  * downstream servers on demand via stdio or Streamable HTTP.
  */
 export class McpBridge {
+	#lastConfigSignature = "";
+
 	constructor(options = {}) {
 		const home = os.homedir();
 		const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -96,11 +98,50 @@ export class McpBridge {
 		this.connecting = new Map();
 		this.schemaIndex = new Map();
 		this.getRoots = options.getRoots ?? (() => []);
+		this.getDefaultCwd = options.getDefaultCwd ?? (() => process.cwd());
 
 		this.reloadConfigsAndCache();
 	}
 
+	#computeConfigSignature() {
+		const parts = [];
+		for (const { path: cfgPath } of this.configSources) {
+			try {
+				const st = fs.statSync(cfgPath);
+				parts.push(`${cfgPath}:${st.mtimeMs}:${st.size}`);
+			} catch {
+				parts.push(`${cfgPath}:missing`);
+			}
+		}
+		try {
+			const st = fs.statSync(this.cacheDir);
+			parts.push(`cache:${st.mtimeMs}`);
+			for (const dirent of fs.readdirSync(this.cacheDir, { withFileTypes: true })) {
+				if (!dirent.isDirectory()) continue;
+				try {
+					const subSt = fs.statSync(path.join(this.cacheDir, dirent.name));
+					parts.push(`sub:${dirent.name}:${subSt.mtimeMs}`);
+				} catch {
+					// Ignore transient subdir removal
+				}
+			}
+		} catch {
+			parts.push("cache:missing");
+		}
+		return parts.join("|");
+	}
+
+	refreshIfStale() {
+		const sig = this.#computeConfigSignature();
+		if (sig !== this.#lastConfigSignature) {
+			this.reloadConfigsAndCache();
+			return true;
+		}
+		return false;
+	}
+
 	reloadConfigsAndCache() {
+		this.#lastConfigSignature = this.#computeConfigSignature();
 		this.servers.clear();
 		this.schemaIndex.clear();
 
@@ -152,9 +193,17 @@ export class McpBridge {
 				}
 			}
 		}
+
+		// Preserve live connected server schemas across config/cache hot-reloads
+		for (const [name, live] of this.pool.entries()) {
+			if (live?.tools) {
+				this.schemaIndex.set(name, live.tools);
+			}
+		}
 	}
 
 	listServers() {
+		this.refreshIfStale();
 		const names = new Set([...this.servers.keys(), ...this.schemaIndex.keys()]);
 		const out = [];
 		for (const name of [...names].sort()) {
@@ -175,6 +224,7 @@ export class McpBridge {
 	}
 
 	getAllIndexedTools() {
+		this.refreshIfStale();
 		const items = [];
 		for (const [server, toolsMap] of this.schemaIndex.entries()) {
 			const live = this.pool.has(server);
@@ -195,6 +245,7 @@ export class McpBridge {
 	}
 
 	async connect(serverName) {
+		this.refreshIfStale();
 		const existing = this.pool.get(serverName);
 		if (existing) {
 			return {
@@ -235,7 +286,7 @@ export class McpBridge {
 						command: config.command,
 						args: Array.isArray(config.args) ? config.args : [],
 						env: config.env && typeof config.env === "object" ? config.env : undefined,
-						cwd: config.cwd,
+						cwd: config.cwd || this.getDefaultCwd(),
 						inheritEnv: true,
 						stderr: "pipe",
 					});
@@ -349,6 +400,7 @@ export class McpBridge {
 	 * so scripts can invoke `tools.mcp__<server>__<tool>(args)` directly.
 	 */
 	getDynamicTools() {
+		this.refreshIfStale();
 		const dynamic = [];
 		const targetServers = new Set(this.pool.keys());
 		for (const [name, entry] of this.servers.entries()) {

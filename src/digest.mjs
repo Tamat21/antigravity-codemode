@@ -512,7 +512,7 @@ function normalizeLogTemplate(line) {
  * collapse duplicate & repeated template lines, and prioritize hard error blocks (with context)
  * over warnings inside `maxChars`.
  */
-export function compactLog(input, { maxChars = 4500 } = {}) {
+export function compactLog(input, { maxChars = 8000 } = {}) {
 	const cleaned = stripAnsiAndProgress(input);
 	if (!cleaned) return "";
 	const rawLines = cleaned.split("\n");
@@ -779,7 +779,7 @@ function shrinkJsonValue(val, depth = 0, maxStr = 100) {
 /**
  * Distill large JSON into compact schema + counts + sample items (great for GitHub/REST APIs).
  */
-export function digestJson(raw, { maxChars = 4500, query, find, lines } = {}) {
+export function digestJson(raw, { maxChars = 8000, query, find, lines } = {}) {
 	let parsed;
 	try {
 		parsed = JSON.parse(raw);
@@ -877,7 +877,7 @@ export function digestJson(raw, { maxChars = 4500, query, find, lines } = {}) {
 /**
  * Distill unified diffs by file summary (+added/-deleted) + hunks within maxChars.
  */
-export function digestDiff(raw, { maxChars = 4500 } = {}) {
+export function digestDiff(raw, { maxChars = 8000 } = {}) {
 	const cleaned = stripAnsiAndProgress(raw);
 	if (cleaned.length <= maxChars) return cleaned;
 	const lines = cleaned.split("\n");
@@ -1002,7 +1002,7 @@ function splitQueryTerms(query) {
  * - keyword-scored top passages (`query`)
  * - or a line-numbered structural map (`L1..LN`) under `maxChars`.
  */
-export function digestDocument(text, { maxChars = 4500, query, section, find, lines: lineSpec } = {}) {
+export function digestDocument(text, { maxChars = 8000, query, section, find, lines: lineSpec } = {}) {
 	const cleaned = stripAnsiAndProgress(text);
 	const allLines = cleaned.split("\n");
 	const totalLines = allLines.length;

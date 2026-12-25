@@ -13,8 +13,9 @@ import { gcDirectoryFiles } from "./web.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
-const DEFAULT_MAX_OUTPUT_CHARS = 5_000;
-const MAX_OUTPUT_CHARS_CAP = 24_000;
+const DEFAULT_MAX_OUTPUT_CHARS = 9_200;
+const DEFAULT_MAX_OUTPUT_BYTES = 9_600;
+const MAX_OUTPUT_CHARS_CAP = 32_000;
 const MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 
 // Pre-warm QuickJS WASM compilation in the background so the first execute() is fast.
@@ -69,15 +70,36 @@ async function persistOverflowText(fullText) {
 	return filePath;
 }
 
-async function truncateWithOverflow(text, maxChars) {
-	if (text.length <= maxChars) return text;
+async function truncateWithOverflow(text, maxChars, maxBytes = null) {
+	const withinChars = text.length <= maxChars;
+	const withinBytes = !maxBytes || Buffer.byteLength(text, "utf8") <= maxBytes;
+	if (withinChars && withinBytes) return text;
+
 	let savedPath = "";
 	try {
 		savedPath = await persistOverflowText(text);
 	} catch {
 		// Best effort
 	}
-	return formatSmartOverflow(text, maxChars, savedPath);
+
+	let effectiveChars = maxChars;
+	if (maxBytes) {
+		const rawBytes = Buffer.byteLength(text, "utf8");
+		if (rawBytes > maxBytes) {
+			const bytesPerChar = rawBytes / Math.max(1, text.length);
+			effectiveChars = Math.min(effectiveChars, Math.max(240, Math.floor((maxBytes - 80) / bytesPerChar)));
+		}
+	}
+
+	let out = formatSmartOverflow(text, effectiveChars, savedPath);
+	if (maxBytes) {
+		for (let pass = 0; pass < 2 && Buffer.byteLength(out, "utf8") > maxBytes; pass++) {
+			const outBytes = Buffer.byteLength(out, "utf8");
+			effectiveChars = Math.max(200, Math.floor(effectiveChars * (maxBytes / outBytes) * 0.94));
+			out = formatSmartOverflow(text, effectiveChars, savedPath);
+		}
+	}
+	return out;
 }
 
 /**
@@ -109,10 +131,10 @@ export class CodeModeRunner {
 				MAX_TIMEOUT_MS,
 				Math.max(100, Number(timeoutMs ?? DEFAULT_TIMEOUT_MS)),
 			);
-			const charLimit =
-				Number.isFinite(Number(maxOutputChars)) && Number(maxOutputChars) > 0
-					? Math.min(MAX_OUTPUT_CHARS_CAP, Math.max(120, Number(maxOutputChars)))
-					: DEFAULT_MAX_OUTPUT_CHARS;
+			const explicitLimit = Number.isFinite(Number(maxOutputChars)) && Number(maxOutputChars) > 0;
+			const charLimit = explicitLimit
+				? Math.min(MAX_OUTPUT_CHARS_CAP, Math.max(120, Number(maxOutputChars)))
+				: DEFAULT_MAX_OUTPUT_CHARS;
 
 			const { specs: localSpecs } = buildLocalTools(() => activeCwd);
 			const pythonSpec = localSpecs.find((s) => s.name === "python");
@@ -152,12 +174,10 @@ export class CodeModeRunner {
 			if (pyRes.stdout) sections.push(pyRes.stdout.replace(/\r\n/g, "\n").trimEnd());
 			if (pyRes.stderr) {
 				const stderrClean = pyRes.stderr.replace(/\r\n/g, "\n").trimEnd();
-				const timeoutHint = /timed out/i.test(stderrClean)
-					? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."
-					: "";
-				sections.push(`<stderr>\n${stderrClean}${timeoutHint}\n</stderr>`);
+				sections.push(`<stderr>\n${stderrClean}\n</stderr>`);
 			}
-			const body = await truncateWithOverflow(sections.join("\n\n"), charLimit);
+			const defaultByteBudget = explicitLimit ? null : Math.max(256, DEFAULT_MAX_OUTPUT_BYTES - Buffer.byteLength(header, "utf8") - 1);
+			const body = await truncateWithOverflow(sections.join("\n\n"), charLimit, defaultByteBudget);
 			return {
 				text: body ? `${header}\n${body}` : header,
 				images: [],
@@ -184,10 +204,13 @@ export class CodeModeRunner {
 		);
 
 		let charLimit = DEFAULT_MAX_OUTPUT_CHARS;
+		let explicitLimit = false;
 		if (parsed.options.maxOutputTokens !== undefined) {
 			charLimit = Math.min(MAX_OUTPUT_CHARS_CAP, Math.max(120, parsed.options.maxOutputTokens * 4));
+			explicitLimit = true;
 		} else if (Number.isFinite(Number(maxOutputChars)) && Number(maxOutputChars) > 0) {
 			charLimit = Math.min(MAX_OUTPUT_CHARS_CAP, Math.max(120, Number(maxOutputChars)));
+			explicitLimit = true;
 		}
 
 		const { tools: localTools, globals: localGlobals } = buildLocalTools(() => activeCwd);
@@ -287,9 +310,9 @@ export class CodeModeRunner {
 			memoryLimitBytes: MEMORY_LIMIT_BYTES,
 		});
 
-		const wrappedCode = parsed.code.startsWith("\n")
-			? `${DOLLAR_PRELUDE}${parsed.code}`
-			: `${DOLLAR_PRELUDE} ${parsed.code}`;
+		// Block-scope user code so `const tools = ...` shadows the outer sandbox parameter cleanly
+		// while preserving line 1 alignment and terminating any trailing `//` comment before `}`.
+		const wrappedCode = `${DOLLAR_PRELUDE} {${parsed.code}\n}`;
 
 		let result;
 		try {
@@ -353,13 +376,17 @@ export class CodeModeRunner {
 			const awaitHint = /not a function/i.test(result.error.message || "")
 				? "\nHint: All Code Mode globals (read, write, edit, ls, glob, grep, bash, pwsh, python, fetchDigest, digest, compact, mcp.*) are async and return Promises — did you forget 'await'?"
 				: "";
-			const timeoutHint = /timed out/i.test(result.error.message || "")
+			const isDeadlineTimeout =
+				/^(?:Execution timed out|Command timed out after \d+ms)/i.test(result.error.message || "") ||
+				(/timed out/i.test(result.error.message || "") && wallMs >= effectiveTimeoutMs * 0.9);
+			const timeoutHint = isDeadlineTimeout
 				? "\nHint: For long installs, builds, or test suites (>45s), pass a higher timeoutMs (up to 300000) or use run_command directly."
 				: "";
 			bodySections.push(`Script error: ${prefix}${result.error.message}${stack}${awaitHint}${timeoutHint}`);
 		}
 
-		const body = await truncateWithOverflow(bodySections.join("\n\n"), charLimit);
+		const defaultByteBudget = explicitLimit ? null : Math.max(256, DEFAULT_MAX_OUTPUT_BYTES - Buffer.byteLength(header, "utf8") - 1);
+		const body = await truncateWithOverflow(bodySections.join("\n\n"), charLimit, defaultByteBudget);
 		const fullResponse = body ? `${header}\n${body}` : header;
 
 		return {

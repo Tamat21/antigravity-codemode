@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.1] - 2026-12-25
+
+### Fixed
+- **Safe `defaultCwd` fallback (`src/server.mjs`, `src/tools-local.mjs`, `src/mcp-bridge.mjs`)**: when Antigravity starts the MCP server inside `${PLUGIN_ROOT}` with no active workspace (`roots/list` empty), `defaultCwd` now falls back to `~/.gemini/antigravity/scratch` (or `os.homedir()` / `os.tmpdir()`) instead of `${PLUGIN_ROOT}` — preventing relative file writes and downstream MCP child servers from polluting the plugin folder, and stopping redundant `roots/list` RPC checks on every `execute()` call.
+- **QuickJS block isolation for `const tools = ...` (`src/sandbox.mjs`)**: user code is wrapped in a `{ ... \n}` block so declaring `const tools = await searchTools(...)` cleanly shadows the outer sandbox parameter instead of throwing `SyntaxError: invalid redefinition of parameter name`, while preserving line-1 alignment and trailing `//` comments.
+- **`McpBridge` config/cache `mtime` hot-reload (`src/mcp-bridge.mjs`)**: `listServers()`, `getAllIndexedTools()`, `connect()`, and `getDynamicTools()` check config and cache `mtime` via `statSync` and reload automatically when `codemode-mcp.json` or cached schemas change — no Antigravity restart needed, while preserving already-connected servers.
+- **Eliminated false `timeoutHint` (`src/sandbox.mjs`)**: non-zero Python exits whose own `stderr` contains `"timed out"` (e.g. an inner `subprocess`/`urllib` timeout well under `timeoutMs`) no longer append the misleading `pass a higher timeoutMs` hint; JS timeout hints now match actual deadline timeouts.
+
+### Improved (Higher Inline Budgets, Fewer Follow-Up Spill Turns)
+- Raised `DEFAULT_MAX_OUTPUT_CHARS` from `5,000` → **`9,200`** with a **`9,600`-byte UTF-8 host-safe ceiling** in default mode so ASCII and Cyrillic outputs return maximally inline without tripping Antigravity's `10 KB` host middle-truncation cliff.
+- Raised `MAX_OUTPUT_CHARS_CAP` from `24,000` → **`32,000`** and removed hard `maximum` constraints on `maxOutputChars` / `timeoutMs` from the JSON Schema (clamping silently in code instead of wasting turns on schema validation errors).
+- Raised default `maxChars` in `digest.mjs` (`4,500` → `8,000`) and `search_tools` (`4,500` → `8,500`).
+- Added Tests 21–24 in `test/verify.mjs` (`24/24` tests pass).
+
 ## [1.4.0] - 2026-12-09
 
 ### Added & Improved (adapted from `QwinkleTee/fastsh` v1.4, MIT)

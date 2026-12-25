@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -11,7 +12,7 @@ import {
 import { McpBridge } from "./mcp-bridge.mjs";
 import { CodeModeRunner } from "./sandbox.mjs";
 import { ToolSearchEngine } from "./search.mjs";
-import { buildLocalTools } from "./tools-local.mjs";
+import { buildLocalTools, resolveSafeFallbackCwd } from "./tools-local.mjs";
 
 const EXECUTE_DESCRIPTION = [
 	"Run multi-step JavaScript (default) inside a sandboxed Pi 1.0 QuickJS WASM VM with Claude Code `$` shell/file ergonomics, or set `lang: \"python\"` to run raw Python directly via UTF-8 stdin with zero JS escaping (safe for backticks and `${}`).",
@@ -33,8 +34,10 @@ const SEARCH_DESCRIPTION = [
 	"Returns TypeScript signatures and usage examples without loading schemas into the main prompt.",
 ].join(" ");
 
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let currentRoots = [];
-let defaultCwd = process.cwd();
+let rootsChecked = false;
+let defaultCwd = resolveSafeFallbackCwd(process.cwd(), PLUGIN_ROOT, os.homedir());
 
 function applyRootsList(roots) {
 	if (!Array.isArray(roots) || roots.length === 0) return;
@@ -58,6 +61,7 @@ function applyRootsList(roots) {
 
 const mcpBridge = new McpBridge({
 	getRoots: () => currentRoots,
+	getDefaultCwd: () => defaultCwd,
 });
 const { specs: localSpecs } = buildLocalTools(() => defaultCwd);
 const searchEngine = new ToolSearchEngine({ localSpecs, mcpBridge });
@@ -68,11 +72,12 @@ const runner = new CodeModeRunner({
 });
 
 const server = new Server(
-	{ name: "codemode-repl", version: "1.4.0" },
+	{ name: "codemode-repl", version: "1.4.1" },
 	{ capabilities: { tools: {} } },
 );
 
 async function refreshClientRoots() {
+	rootsChecked = true;
 	try {
 		const caps = server.getClientCapabilities();
 		if (!caps?.roots) return;
@@ -115,19 +120,17 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 					},
 					cwd: {
 						type: "string",
-						description: "Working directory override (defaults to active workspace root).",
+						description: "Working directory override (defaults to active workspace root, or a safe scratch/home fallback when no workspace is open).",
 					},
 					timeoutMs: {
 						type: "integer",
 						minimum: 100,
-						maximum: 300000,
-						description: "Execution deadline in ms (default 60000, max 300000).",
+						description: "Execution deadline in ms (default 60000, auto-clamped up to 300000).",
 					},
 					maxOutputChars: {
 						type: "integer",
 						minimum: 120,
-						maximum: 24000,
-						description: "Max inline characters before overflowing to a temp file (default 5000).",
+						description: "Max inline characters before overflowing to a temp file (default 9200 / 9.6KB UTF-8 host-safe ceiling; explicit values auto-clamped up to 32000).",
 					},
 				},
 				required: ["code"],
@@ -191,7 +194,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 				isError: true,
 			};
 		}
-		if (defaultCwd === process.cwd() && currentRoots.length === 0) {
+		if (!rootsChecked && currentRoots.length === 0) {
 			await refreshClientRoots();
 		}
 		const runRes = await runner.execute({

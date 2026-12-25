@@ -23,6 +23,31 @@ function isPlainObject(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isInsideDir(targetPath, parentDir) {
+	const normTarget = path.resolve(targetPath);
+	const normParent = path.resolve(parentDir);
+	const rel = path.relative(
+		process.platform === "win32" ? normParent.toLowerCase() : normParent,
+		process.platform === "win32" ? normTarget.toLowerCase() : normTarget,
+	);
+	return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * Resolve a safe fallback working directory when no MCP workspace root is active.
+ * Prevents relative writes from polluting `${PLUGIN_ROOT}` when Antigravity spawns
+ * the MCP server with cwd inside the plugin folder.
+ */
+export function resolveSafeFallbackCwd(candidateCwd, pluginRoot, homeDir = os.homedir()) {
+	if (candidateCwd && fs.existsSync(candidateCwd) && (!pluginRoot || !isInsideDir(candidateCwd, pluginRoot))) {
+		return path.resolve(candidateCwd);
+	}
+	const scratchDir = homeDir ? path.join(homeDir, ".gemini", "antigravity", "scratch") : "";
+	if (scratchDir && fs.existsSync(scratchDir)) return scratchDir;
+	if (homeDir && fs.existsSync(homeDir)) return homeDir;
+	return os.tmpdir();
+}
+
 /**
  * Resolve a user-supplied path against `cwd`, ensuring consistent OS path resolution.
  */

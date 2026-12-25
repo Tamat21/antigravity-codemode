@@ -9,7 +9,7 @@ import { classifyLogLine, compactLog, containsKeywordOutsideZeroCount, digestDoc
 import { McpBridge } from "../src/mcp-bridge.mjs";
 import { CodeModeRunner } from "../src/sandbox.mjs";
 import { ToolSearchEngine } from "../src/search.mjs";
-import { buildLocalTools } from "../src/tools-local.mjs";
+import { buildLocalTools, resolveSafeFallbackCwd } from "../src/tools-local.mjs";
 import { clearWebCacheForTest, gcDirectoryFiles, isPrivateOrReservedIp } from "../src/web.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -729,6 +729,116 @@ print(json.dumps({
 		assert.equal(gcStats.deleted, 2, `Expected 2 evicted files, got ${gcStats.deleted}`);
 		const remaining = await fsp.readdir(gcDir);
 		assert.deepEqual(remaining, ["keep.txt"]);
+	});
+
+	await test("21. v1.4.1 safe defaultCwd never falls back to pluginRoot when workspace roots are empty", async () => {
+		const fakeHome = path.join(tmpRoot, "fake-home");
+		const fakeScratch = path.join(fakeHome, ".gemini", "antigravity", "scratch");
+		await fsp.mkdir(fakeScratch, { recursive: true });
+		assert.equal(resolveSafeFallbackCwd(pluginRoot, pluginRoot, fakeHome), fakeScratch);
+		assert.equal(resolveSafeFallbackCwd(path.join(pluginRoot, "src"), pluginRoot, fakeHome), fakeScratch);
+		assert.equal(resolveSafeFallbackCwd(workDir, pluginRoot, fakeHome), path.resolve(workDir));
+
+		const client = new McpClient({
+			name: "verify-empty-roots",
+			version: "1.0.0",
+			roots: [],
+		});
+		const transport = new StdioTransport({
+			command: process.execPath,
+			args: [path.join(pluginRoot, "src", "server.mjs")],
+			cwd: pluginRoot,
+			stderr: "pipe",
+		});
+		try {
+			await client.connect(transport);
+			const execRes = await client.callTool("execute", {
+				lang: "python",
+				code: "import os; print(os.getcwd())",
+			});
+			assert.equal(execRes.isError, undefined, execRes.content[0].text);
+			const reportedCwd = execRes.content[0].text.split("\n").slice(1).join("\n").trim();
+			assert.notEqual(reportedCwd.toLowerCase(), pluginRoot.toLowerCase(), `Must not run inside pluginRoot: ${reportedCwd}`);
+		} finally {
+			await client.close();
+		}
+	});
+
+	await test("22. v1.4.1 block isolation allows `const tools = ...` and trailing comments without breaking `tools.*`", async () => {
+		const r1 = await runner.execute({
+			code: `// leading comment
+const tools = await searchTools("read");
+return { count: tools.length }; // trailing comment without newline`,
+		});
+		assert.equal(r1.isError, false, r1.text);
+		const d1 = JSON.parse(r1.text.slice(r1.text.indexOf("{")));
+		assert.ok(d1.count > 0, "Expected searchTools results");
+
+		const r2 = await runner.execute({
+			code: `const entries = await tools.ls({ path: "src" }); return entries.length; // still accesses outer tools`,
+		});
+		assert.equal(r2.isError, false, r2.text);
+		assert.match(r2.text, /\n2$/);
+	});
+
+	await test("23. v1.4.1 McpBridge mtime hot-reloads added servers without restart while preserving live connections", async () => {
+		const connectedMock = await bridge.connect("mock");
+		assert.equal(connectedMock.connected, true);
+
+		const rawCfg = JSON.parse(await fsp.readFile(mockConfigPath, "utf8"));
+		rawCfg.mcpServers.mock2 = {
+			command: process.execPath,
+			args: [path.join(pluginRoot, "test", "mock-mcp.mjs")],
+		};
+		await fsp.writeFile(mockConfigPath, JSON.stringify(rawCfg), "utf8");
+		// Ensure mtime visibly advances even on coarse filesystems
+		const future = new Date(Date.now() + 2000);
+		await fsp.utimes(mockConfigPath, future, future);
+
+		const servers = bridge.listServers();
+		assert.ok(servers.some((s) => s.name === "mock2" && s.configured), "Expected hot-reloaded mock2 in listServers()");
+		assert.ok(servers.some((s) => s.name === "mock" && s.connected), "Existing live connection must remain connected");
+
+		const echoed = await bridge.call("mock2", "echo", { message: "hot-reloaded" });
+		assert.equal(echoed, "echo:hot-reloaded");
+		await bridge.disconnect("mock2");
+	});
+
+	await test("24. v1.4.1 no false Python timeoutHint, raised 9.2K/9.6KB host-safe defaults, and silent maxOutputChars clamping", async () => {
+		const pyInnerTimeout = await runner.execute({
+			lang: "python",
+			code: 'import sys; sys.stderr.write("urllib timed out after 5 seconds\\n"); sys.exit(1)',
+		});
+		assert.equal(pyInnerTimeout.isError, true);
+		assert.doesNotMatch(pyInnerTimeout.text, /pass a higher timeoutMs/i, "Inner stderr timeout must not trigger codemode timeoutHint");
+
+		// 7,500-char ASCII fits inline under new 9,200-char default (previously overflowed at 5,000!)
+		const mediumAscii = await runner.execute({
+			lang: "python",
+			code: 'print("A" * 7500)',
+		});
+		assert.equal(mediumAscii.isError, false, mediumAscii.text);
+		assert.doesNotMatch(mediumAscii.text, /full output saved to/, "7,500-char ASCII must not overflow default budget");
+
+		// Multi-byte Cyrillic stays safely under 9,600-byte UTF-8 host truncation ceiling in default mode
+		const bigCyrillic = await runner.execute({
+			lang: "python",
+			code: 'print("\\n".join(f"Строка {i}: подробный отчёт по диагностике системы" for i in range(180)))',
+		});
+		assert.equal(bigCyrillic.isError, false, bigCyrillic.text);
+		assert.ok(
+			Buffer.byteLength(bigCyrillic.text, "utf8") <= 9_650,
+			`Default UTF-8 output exceeded host-safe cap: ${Buffer.byteLength(bigCyrillic.text, "utf8")} bytes`,
+		);
+
+		// Explicit maxOutputChars > 32,000 clamps silently in code without schema/runtime failure
+		const clamped = await runner.execute({
+			lang: "python",
+			maxOutputChars: 50_000,
+			code: 'print("B" * 28000)',
+		});
+		assert.equal(clamped.isError, false, clamped.text);
+		assert.doesNotMatch(clamped.text, /full output saved to/, "28,000 chars should fit under raised 32,000 cap");
 	});
 } finally {
 	await bridge.disconnectAll();

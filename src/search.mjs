@@ -287,7 +287,7 @@ export class ToolSearchEngine {
 		};
 	}
 
-	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6, maxChars = 4500 } = {}) {
+	formatSearchReport({ query = "", namespace, detail = "signatures", limit = 6, maxChars = 8500 } = {}) {
 		const matches = this.searchTools(query, { limit, namespace });
 		const servers = this.mcpBridge.listServers();
 
@@ -296,7 +296,7 @@ export class ToolSearchEngine {
 			return `No tools matched query=${JSON.stringify(query)}${namespace ? ` namespace=${namespace}` : ""}.\nAvailable namespaces: ${availableNs.join(", ")}`;
 		}
 
-		const budget = Math.max(800, Number(maxChars) || 4500);
+		const budget = Math.max(800, Number(maxChars) || 8500);
 		const trimDesc = (s, cap = 200) => {
 			if (!s || s.length <= cap) return s || "";
 			return `${s.slice(0, cap - 1).trimEnd()}…`;

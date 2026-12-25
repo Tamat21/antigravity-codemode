@@ -286,7 +286,7 @@ return { mapPreview: map.slice(0, 500), detail };
 
 | Инструмент | Параметры | Назначение |
 | :--- | :--- | :--- |
-| `execute` | `code` (обязателен), `lang` (`js` \| `python`), `args`, `cwd`, `timeoutMs` (`100..300000`), `maxOutputChars` (`120..24000`, по умолч. `5000`) | Выполняет JS-скрипт в QuickJS WASM или прямой Python через UTF-8 `stdin` и возвращает сжатый вывод |
+| `execute` | `code` (обязателен), `lang` (`js` \| `python`), `args`, `cwd`, `timeoutMs` (`100..300000`), `maxOutputChars` (`120..32000`, по умолч. `9200` / `9.6 КБ` UTF-8) | Выполняет JS-скрипт в QuickJS WASM или прямой Python через UTF-8 `stdin` и возвращает сжатый вывод |
 | `search_tools` | `query`, `namespace`, `detail` (`summary` \| `signatures` \| `full`), `limit` (`1..100`, по умолч. `6`) | BM25-поиск по локальным хэлперам и кэшированным/живым MCP-серверам |
 
 Первой строкой скрипта можно задать лимиты через комментарий:
